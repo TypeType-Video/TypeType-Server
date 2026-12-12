@@ -80,6 +80,10 @@ func (st *Store) Create(info *Info, videoID, userID string, video, audio *Format
 		store: st, info: info, gen: gen, playerMs: max(0, startMs), changed: make(chan struct{}), wake: make(chan struct{}, 1),
 		cancel: cancel, lastUsed: time.Now(), born: time.Now()}
 	s.tracks[videoTrack], s.tracks[audioTrack] = newTrack(video), newTrack(audio)
+	if info.Broadcast {
+		s.tracks[videoTrack].gapMs, s.tracks[audioTrack].gapMs = liveGapMs, liveGapMs
+		s.atEdge = info.RunningLive() && startMs <= 0
+	}
 	st.mu.Lock()
 	st.sessions[s.ID] = s
 	over := len(st.sessions) - st.maxSessions

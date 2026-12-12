@@ -61,7 +61,7 @@ func postLiveSegment(b *bytes.Buffer, id, seq int, data []byte) {
 
 func TestPostLiveSegmentsBringTheirOwnInit(t *testing.T) {
 	s := liveSession()
-	s.info = &Info{PostLive: true}
+	s.info = &Info{Broadcast: true, PostLive: true}
 	first, initLen := liveSegmentBytes(0)
 	second, _ := liveSegmentBytes(3000)
 	feedPostLive(t, s, func(b *bytes.Buffer) {
@@ -97,7 +97,7 @@ func TestPostLiveSegmentsBringTheirOwnInit(t *testing.T) {
 
 func TestPostLiveDropsWhatIsNotAFragment(t *testing.T) {
 	s := liveSession()
-	s.info = &Info{PostLive: true}
+	s.info = &Info{Broadcast: true, PostLive: true}
 	feedPostLive(t, s, func(b *bytes.Buffer) { postLiveSegment(b, 0, 0, bytes.Repeat([]byte{7}, 64)) })
 	if _, ok := s.Media(context.Background(), 140, 0, time.Millisecond); ok {
 		t.Fatal("a segment without moof was kept")
@@ -122,19 +122,12 @@ func TestBufferedRunCountsTheSegmentEndingAtTheAnchor(t *testing.T) {
 	}
 }
 
-func TestPostLiveURL(t *testing.T) {
-	for _, c := range []struct {
-		url  string
-		live bool
-		want bool
-	}{
-		{"https://r1.googlevideo.com/videoplayback?source=yt_live_broadcast&sabr=1", false, true},
-		{"https://r1.googlevideo.com/videoplayback?source=yt_live_broadcast&sabr=1", true, false},
-		{"https://r1.googlevideo.com/videoplayback?source=youtube&sabr=1", false, false},
-	} {
-		if got := postLiveURL(c.url, c.live); got != c.want {
-			t.Fatalf("%s live=%v: got %v", c.url, c.live, got)
-		}
+func TestBroadcastURL(t *testing.T) {
+	if !broadcastURL("https://r1.googlevideo.com/videoplayback?source=yt_live_broadcast&sabr=1") {
+		t.Fatal("a live broadcast URL was not seen")
+	}
+	if broadcastURL("https://r1.googlevideo.com/videoplayback?source=youtube&sabr=1") {
+		t.Fatal("a video URL was taken for a live broadcast")
 	}
 }
 
@@ -152,7 +145,7 @@ func TestPostLiveRequestNamesNoInitializedFormat(t *testing.T) {
 	if got := count(&Info{}); got != 2 {
 		t.Fatalf("a video names %d initialized formats, want 2", got)
 	}
-	if got := count(&Info{PostLive: true}); got != 0 {
+	if got := count(&Info{Broadcast: true}); got != 0 {
 		t.Fatalf("a live recording names %d initialized formats, want none", got)
 	}
 }

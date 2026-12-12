@@ -36,6 +36,8 @@ type track struct {
 	live   map[int]*Segment
 	endSeq int
 	bytes  int64
+	// gapMs is the hole this track may have between two segments: a live can miss a frame or two there.
+	gapMs int64
 }
 
 func newTrack(f *Format) *track {
@@ -46,11 +48,19 @@ func newTrack(f *Format) *track {
 // two before the next one starts, and a client resuming at the first end must land on the next.
 const boundaryMs = 20
 
-// covering returns the finished segment that plays at ms, if cached.
+// covering returns the finished segment that plays at ms, if cached, or the one right after the hole ms falls in.
 func (t *track) covering(ms int64) *Segment {
 	var best *Segment
 	for _, s := range t.segs {
 		if s.done && s.StartMs <= ms+boundaryMs && ms < s.EndMs() && (best == nil || s.Seq > best.Seq) {
+			best = s
+		}
+	}
+	if best != nil || t.gapMs == 0 {
+		return best
+	}
+	for _, s := range t.segs {
+		if s.done && s.StartMs > ms && s.StartMs <= ms+t.gapMs && (best == nil || s.Seq < best.Seq) {
 			best = s
 		}
 	}
@@ -120,25 +130,32 @@ type Session struct {
 	info  *Info
 	gen   int64
 	// playerMs is where the client plays; demandMs a later point a window or segment request waits for.
-	playerMs     int64
-	demandMs     int64
-	seekPending  bool
-	tracks       [2]*track
-	changed      chan struct{}
-	failKind     string
-	failMsg      string
-	lastUsed     time.Time
-	born         time.Time
-	cancel       context.CancelFunc
-	abortRequest context.CancelFunc
-	wake         chan struct{}
-	bytes        int64
-	liveEndMs    int64
-	released     bool
-	readyOnce    bool
-	requests     atomic.Int64
-	firstRound   atomic.Pointer[RoundTiming]
-	protection   atomic.Int32
+	playerMs        int64
+	demandMs        int64
+	seekPending     bool
+	tracks          [2]*track
+	changed         chan struct{}
+	failKind        string
+	failMsg         string
+	lastUsed        time.Time
+	born            time.Time
+	cancel          context.CancelFunc
+	abortRequest    context.CancelFunc
+	wake            chan struct{}
+	bytes           int64
+	atEdge          bool
+	liveHead        int
+	liveHeadMs      int64
+	liveEndMs       int64
+	seekableStartMs int64
+	seekableEndMs   int64
+	liveHeadAt      time.Time
+	liveOver        bool
+	released        bool
+	readyOnce       bool
+	requests        atomic.Int64
+	firstRound      atomic.Pointer[RoundTiming]
+	protection      atomic.Int32
 }
 
 const (
@@ -225,7 +242,7 @@ func (s *Session) SeekTo(playerMs int64, audioOnly bool) int64 {
 	s.mu.Lock()
 	s.gen++
 	s.playerMs, s.demandMs, s.AudioOnly = max(0, playerMs), 0, audioOnly
-	s.seekPending = true
+	s.seekPending, s.atEdge = true, false
 	s.touch()
 	gen := s.gen
 	abort := s.abortRequest

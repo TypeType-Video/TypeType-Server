@@ -76,10 +76,10 @@ func buildRequest(in *Info, video, audio *Format, inited [2]bool, ranges []range
 	}
 	var req pw
 	req.bytes(1, st.b)
-	if inited[videoTrack] && !audioOnly && !in.PostLive {
+	if inited[videoTrack] && !audioOnly && !in.Broadcast {
 		req.bytes(2, formatID(video))
 	}
-	if inited[audioTrack] && !in.PostLive {
+	if inited[audioTrack] && !in.Broadcast {
 		req.bytes(2, formatID(audio))
 	}
 	for _, r := range ranges {
@@ -160,7 +160,11 @@ func (s *Session) run(ctx context.Context) {
 		}
 		in := s.info
 		inited := [2]bool{s.tracks[videoTrack].inited, s.tracks[audioTrack].inited}
-		body := buildRequest(in, s.Video, s.Audio, inited, ranges, reqMs, cookie, s.AudioOnly)
+		playerMs := reqMs
+		if s.atEdge {
+			playerMs = liveEdgeMs
+		}
+		body := buildRequest(in, s.Video, s.Audio, inited, ranges, playerMs, cookie, s.AudioOnly)
 		reqCtx, cancel := context.WithCancel(ctx)
 		s.abortRequest = cancel
 		s.mu.Unlock()
@@ -191,7 +195,12 @@ func (s *Session) run(ctx context.Context) {
 			nonce, rn, cookie = cpn(), 0, nil
 			continue
 		}
-		if res.media == 0 && reqCtx.Err() == nil {
+		s.mu.Lock()
+		atHead := s.waitsForHeadLocked(in, reqMs)
+		s.mu.Unlock()
+		if res.media == 0 && atHead {
+			res.backoff = max(res.backoff, time.Second)
+		} else if res.media == 0 && reqCtx.Err() == nil {
 			empty++
 			if empty >= maxEmpty {
 				s.fail(FailUpstreamRefused, "YouTube sent no media for "+strconv.Itoa(maxEmpty)+" requests")
@@ -460,7 +469,7 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 				p.seg = newInitSegment(max(h.contentLength, 0))
 			default:
 				p.seg = newSegment(h.seq, h.startMs, h.durMs, max(h.contentLength, 0))
-				p.live = !in.PostLive && s.goLive(p.t, p.seg)
+				p.live = !in.Broadcast && s.goLive(p.t, p.seg)
 			}
 			if old := parts[h.id]; old != nil && old.seg != nil {
 				if old.live {
@@ -494,7 +503,7 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 					p.t.init, p.t.inited, p.t.times = p.seg.data, true, initTimes(p.seg.data)
 				}
 			} else if old := p.t.segs[p.seg.Seq]; !s.released && (old == nil || !old.done) &&
-				(!in.PostLive || s.finishPostLiveLocked(p.t, p.seg)) {
+				(!in.Broadcast || s.finishBroadcastLocked(p.t, p.seg)) {
 				p.seg.done = true
 				p.t.segs[p.seg.Seq] = p.seg
 				p.t.bytes += int64(len(p.seg.data))
@@ -507,8 +516,12 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 			s.mu.Unlock()
 			free = append(free, p)
 		case 31:
-			if in.PostLive {
-				s.noteLiveHead(data)
+			if in.Broadcast {
+				s.noteLiveHead(data, in.PostLive)
+			}
+		case 45:
+			if in.Broadcast {
+				s.noteServerSeek(data)
 			}
 		case 35:
 			fields(data, func(num int, v uint64, raw []byte) {
