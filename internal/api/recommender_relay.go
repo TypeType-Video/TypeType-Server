@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"typetype.dev/server/internal/recommender"
 	"typetype.dev/server/internal/store"
 	"typetype.dev/server/internal/youtube"
@@ -41,7 +43,7 @@ func newRecRelay(s *Server) *recRelay {
 		return cfg.StreamRequestsPerMinute
 	}, cfg.StreamWallCooldown)
 	snapshots := recommender.NewSnapshots(recommender.NewHistory(s.DB, client, s.Cache, cfg), s.recSubscriptions, s.recBlocked,
-		s.recNotInterested(feedback), catalog.DataUsedBy)
+		feedback.NotForMeURLs, s.recDislikes, catalog.DataUsedBy)
 	sources := recommender.NewSources(recommender.Loaders{
 		Search: func(ctx context.Context, q string) []youtube.VideoItem {
 			page, fail := s.cachedYoutubeSearch(ctx, q, defaultYoutubeSelection(), "")
@@ -185,6 +187,7 @@ func defaultYoutubeSelection() searchSelection {
 
 const (
 	recMaxLocale   = 12
+	recMaxDislikes = 500
 	recMaxTimezone = 64
 )
 
@@ -217,17 +220,22 @@ func recTimezone(r *http.Request) string {
 	return v
 }
 
-// recNotInterested is what the recommender is told to stay away from: the home page's "Not for me", then the dislikes.
-func (s *Server) recNotInterested(feedback *recommender.FeedbackService) func(context.Context, string) []string {
-	return func(ctx context.Context, user string) []string {
-		urls := feedback.NotForMeURLs(ctx, user)
-		disliked, err := s.dislikes(ctx, user)
-		if err != nil {
-			return urls
-		}
-		for _, it := range disliked {
-			urls = append(urls, it.VideoURL)
-		}
-		return urls
+// recDislikes are the newest dislikes with what the watch history knows of each video: the recommender lowers their
+// channels and subjects too.
+func (s *Server) recDislikes(ctx context.Context, user string) []recommender.Dislike {
+	rows, err := s.DB.Query(ctx, `WITH d AS (`+dislikedVideos+` LIMIT $2)
+SELECT d.video_url, d.disliked_at, coalesce(h.title, ''), coalesce(h.channel_url, '') FROM d
+LEFT JOIN (SELECT DISTINCT ON (url) url, title, channel_url FROM history
+WHERE user_id = $1 AND url IN (SELECT video_url FROM d) ORDER BY url, watched_at DESC) h ON h.url = d.video_url
+ORDER BY d.disliked_at DESC`, user, recMaxDislikes)
+	if err != nil {
+		return nil
 	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d recommender.Dislike, err error) {
+		return d, row.Scan(&d.VideoURL, &d.At, &d.Title, &d.ChannelURL)
+	})
+	if err != nil {
+		return nil
+	}
+	return out
 }

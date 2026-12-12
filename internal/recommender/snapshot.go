@@ -13,6 +13,12 @@ type Subscription struct {
 	Name       string
 }
 
+// Dislike is a disliked video as the snapshot names it; its title and channel are known once it was watched here.
+type Dislike struct {
+	VideoURL, Title, ChannelURL string
+	At                          int64
+}
+
 // PageRequest is RecommenderPageRequest.
 type PageRequest struct {
 	User        string
@@ -30,13 +36,15 @@ type Snapshots struct {
 	subscriptions func(ctx context.Context, user string) ([]Subscription, error)
 	blocked       func(ctx context.Context, user string) (videos, channels []string, err error)
 	notForMe      func(ctx context.Context, user string) []string
+	dislikes      func(ctx context.Context, user string) []Dislike
 	dataUsedBy    func(ctx context.Context, locale, algorithmID string) map[string]bool
 }
 
 func NewSnapshots(history *History, subscriptions func(ctx context.Context, user string) ([]Subscription, error),
 	blocked func(ctx context.Context, user string) ([]string, []string, error), notForMe func(ctx context.Context, user string) []string,
+	dislikes func(ctx context.Context, user string) []Dislike,
 	dataUsedBy func(ctx context.Context, locale, algorithmID string) map[string]bool) *Snapshots {
-	return &Snapshots{history: history, subscriptions: subscriptions, blocked: blocked, notForMe: notForMe, dataUsedBy: dataUsedBy}
+	return &Snapshots{history: history, subscriptions: subscriptions, blocked: blocked, notForMe: notForMe, dislikes: dislikes, dataUsedBy: dataUsedBy}
 }
 
 // Snapshot builds the plan request; nil when the algorithm is not offered or the history could not be sent.
@@ -70,13 +78,20 @@ func (s *Snapshots) Snapshot(ctx context.Context, req PageRequest, resend bool) 
 		}
 		notInterested, muted = videos, channels
 	}
+	var disliked []Dislike
 	if f.Uses(CatNotInterested) {
 		notInterested = append(notInterested, s.notForMe(ctx, req.User)...)
+		disliked = s.dislikes(ctx, req.User)
+		// Also named here: a recommender older than the dislikes field still leaves them out.
+		for _, d := range disliked {
+			notInterested = append(notInterested, d.VideoURL)
+		}
 	}
-	return snapshotBody(req, now, historyKey, subs, distinct(notInterested), muted)
+	return snapshotBody(req, now, historyKey, subs, distinct(notInterested), disliked, muted)
 }
 
-func snapshotBody(req PageRequest, nowMs int64, historyKey string, subs []Subscription, notInterested, muted []string) map[string]any {
+func snapshotBody(req PageRequest, nowMs int64, historyKey string, subs []Subscription, notInterested []string, disliked []Dislike,
+	muted []string) map[string]any {
 	params := map[string]json.RawMessage{}
 	for k, v := range req.Settings.Parameters {
 		params[k] = v
@@ -98,6 +113,12 @@ func snapshotBody(req PageRequest, nowMs int64, historyKey string, subs []Subscr
 		refs = append(refs, map[string]any{"id": "not-interested:" + u, "video_url": u})
 	}
 	out["not_interested"] = refs
+	dislikes := make([]any, 0, len(disliked))
+	for _, d := range disliked {
+		dislikes = append(dislikes, map[string]any{"id": "disliked:" + d.VideoURL, "video_url": d.VideoURL,
+			"channel_url": d.ChannelURL, "title": d.Title, "added_at": d.At})
+	}
+	out["dislikes"] = dislikes
 	overrides := map[string]any{
 		"muted_channels":   orEmpty(muted),
 		"muted_groups":     orEmpty(req.Settings.MutedGroups),

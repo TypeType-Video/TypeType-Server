@@ -62,6 +62,14 @@ VALUES ($1, $1, $2, 't', '', '', 'bad channel', 'x', 100, 40, 1)`, user, a); err
 	if err != nil || !taste.Disliked[a] || taste.ChannelTaste["bad channel"] != -1 || taste.ChannelTaste["good channel"] != 1 {
 		t.Fatalf("what the home page learns: %+v %v", taste, err)
 	}
+	unseen := "https://www.youtube.com/watch?v=unseen"
+	tap("POST", "dislikes", unseen, http.StatusCreated)
+	sent := s.recDislikes(ctx, user)
+	if len(sent) != 2 || sent[0].VideoURL != unseen || sent[0].ChannelURL != "" || sent[1].VideoURL != a ||
+		sent[1].Title != "t" || sent[1].ChannelURL != "bad channel" || sent[1].At == 0 {
+		t.Fatalf("what the recommender learns: %+v", sent)
+	}
+	tap("DELETE", "dislikes", unseen, http.StatusNoContent)
 
 	favorites := []portability.Category{portability.Favorites}
 	archive, err := portability.CreateSpool(t.TempDir())
