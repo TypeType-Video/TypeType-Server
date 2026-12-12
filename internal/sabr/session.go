@@ -86,9 +86,10 @@ func (t *track) coveredFrom(ms int64) (end int64, first, last int) {
 
 // bufferedRun is the run of finished segments the pump reports at ms: the one playing there, else the one ending
 // right at ms. Audio and video segments end at different times, so the pump may ask from where one track's
-// segment ends; leaving that segment out makes YouTube send it again instead of the next one.
+// segment ends; leaving that segment out makes YouTube send it again instead of the next one, and so does a seek of a
+// live into the hole after it.
 func (t *track) bufferedRun(ms int64) (end int64, first, last int, ok bool) {
-	for _, at := range []int64{ms, ms - 1} {
+	for _, at := range []int64{ms, ms - 1, ms - t.gapMs} {
 		if at >= 0 && t.covering(at) != nil {
 			end, first, last = t.coveredFrom(at)
 			return end, first, last, true

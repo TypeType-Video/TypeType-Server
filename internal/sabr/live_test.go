@@ -75,6 +75,31 @@ func TestLivePlaysOverAMissingFrame(t *testing.T) {
 	}
 }
 
+func TestLiveSeekIntoAHoleAsksForTheNextSegment(t *testing.T) {
+	tr := &track{f: &Format{}, gapMs: liveGapMs, segs: map[int]*Segment{7: {Seq: 7, StartMs: 58_200, DurMs: 5033, done: true}}}
+	if end, first, last, ok := tr.bufferedRun(63_266); !ok || end != 63_233 || first != 7 || last != 7 {
+		t.Fatalf("in the hole: end %d, segments %d-%d, ok %v, want segment 7 reported up to 63233", end, first, last, ok)
+	}
+	if _, _, _, ok := tr.bufferedRun(64_000); ok {
+		t.Fatal("a segment far behind was reported as playing")
+	}
+}
+
+func TestSessionStopsAskingAfterEmptyAnswers(t *testing.T) {
+	empty := answer(200, "", 0)
+	s, tr := hedgeSession(t, empty, empty)
+	s.info = &Info{BaseURL: hedgeTestURL}
+	s.Video, s.Audio = &Format{Itag: 313}, &Format{Itag: 140}
+	s.tracks[videoTrack], s.tracks[audioTrack] = newTrack(s.Video), newTrack(s.Audio)
+	s.changed, s.wake = make(chan struct{}), make(chan struct{}, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	s.run(ctx)
+	if s.failKind != FailUpstreamRefused || len(tr.seen()) != maxEmpty {
+		t.Fatalf("failure %q after %d requests, want %q after %d", s.failKind, len(tr.seen()), FailUpstreamRefused, maxEmpty)
+	}
+}
+
 func TestLiveIsOverOnceItStaysSilent(t *testing.T) {
 	s := runningLive()
 	s.noteLiveHead(liveHead(9, 45_000_000), false)

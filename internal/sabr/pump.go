@@ -172,6 +172,7 @@ func (s *Session) run(ctx context.Context) {
 		res := s.round(reqCtx, in, body, nonce, rn, &cookie, hedge)
 		rn++
 		s.requests.Store(int64(rn))
+		dropped := reqCtx.Err() != nil
 		cancel()
 		s.mu.Lock()
 		s.abortRequest = nil
@@ -200,8 +201,10 @@ func (s *Session) run(ctx context.Context) {
 		s.mu.Unlock()
 		if res.media == 0 && atHead {
 			res.backoff = max(res.backoff, time.Second)
-		} else if res.media == 0 && reqCtx.Err() == nil {
-			empty++
+		} else if res.media == 0 && !dropped {
+			if res.backoff == 0 {
+				empty++
+			}
 			if empty >= maxEmpty {
 				s.fail(FailUpstreamRefused, "YouTube sent no media for "+strconv.Itoa(maxEmpty)+" requests")
 				return
