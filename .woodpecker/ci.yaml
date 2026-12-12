@@ -1,6 +1,6 @@
 clone:
   git:
-    image: woodpeckerci/plugin-git:2.10.0@sha256:0f06b03ec33137b556c77538563f66c400339052d0c5199d4c3ad1a2a37e1964
+    image: woodpeckerci/plugin-git:2.12.1@sha256:b8d2401997be68ec25d62bd753fe5d30236e029fe007a5e823177e0e485ae205
     settings:
       depth: 1
 
@@ -14,13 +14,13 @@ when:
 
 services:
   postgres:
-    image: postgres:17.11@sha256:b8faeff7712663c2773a190181e1246e37e364b887611c04658c28b44e2408fe
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     environment:
       POSTGRES_DB: typetype
       POSTGRES_USER: typetype
       POSTGRES_PASSWORD: typetype-ci-only
   dragonfly:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.0.2@sha256:061f00b201b58e12f974e4e96c761a881ee1c05e9d8ee967466a604b7299753b
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0@sha256:563b19c32763003629516770f6123fbd04b18eaa4946d24f51394a9239652dfa
 
 # The steps share the module and build caches through the workspace, which dies with the pipeline: no volume, so a
 # pull request cannot leave anything behind for the next build. deps compiles once and the checks after it reuse
@@ -28,7 +28,7 @@ services:
 # the database services start. Go's cache is safe for concurrent writers.
 steps:
   - name: deps
-    image: golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+    image: golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
     environment:
       GOMODCACHE: /woodpecker/go/mod
       GOCACHE: /woodpecker/go/build
@@ -38,7 +38,7 @@ steps:
       - go build ./...
 
   - name: format-vet
-    image: golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+    image: golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
     depends_on: [deps]
     environment:
       GOMODCACHE: /woodpecker/go/mod
@@ -74,7 +74,7 @@ steps:
       - go test -race ./...
 
   - name: build
-    image: golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+    image: golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
     depends_on: [deps]
     environment:
       GOMODCACHE: /woodpecker/go/mod
@@ -85,7 +85,7 @@ steps:
       - go build -o /dev/null ./cmd/typetype-server
 
   - name: vulncheck
-    image: golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+    image: golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
     depends_on: [deps]
     environment:
       GOMODCACHE: /woodpecker/go/mod
