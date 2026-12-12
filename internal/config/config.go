@@ -28,6 +28,7 @@ type Config struct {
 	SubtitleService  string
 	DownloaderURL    string
 	YoutubeProxyURL  string
+	YoutubeFallback  string
 	YoutubeTokenURL  string
 	Plugins          Plugins
 }
@@ -58,6 +59,7 @@ func Load() (*Config, error) {
 		SubtitleService:  env("SUBTITLE_SERVICE_URL", "http://typetype-token:8081"),
 		DownloaderURL:    env("DOWNLOADER_SERVICE_URL", "http://typetype-downloader:18093"),
 		YoutubeProxyURL:  os.Getenv("YOUTUBE_OUTBOUND_PROXY_URL"),
+		YoutubeFallback:  strings.TrimSpace(os.Getenv("YOUTUBE_COMMENTS_FALLBACK_PROXY_URL")),
 		YoutubeTokenURL:  os.Getenv("YOUTUBE_TOKEN_SERVICE_URL"),
 		Plugins: Plugins{
 			OfficialIndex:  env("PLUGINS_OFFICIAL_INDEX_URL", officialPluginIndex),
