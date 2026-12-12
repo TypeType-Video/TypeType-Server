@@ -127,13 +127,16 @@ func (s *Server) respondPrepared(w http.ResponseWriter, r *http.Request, ss *sab
 	if kind, msg := ss.Failure(); kind != "" {
 		s.Log.Warn("sabr session failed", "videoId", ss.VideoID, "kind", kind, "msg", msg)
 		s.Sabr.Release(ss)
-		if kind == sabr.FailUpstreamRefused && start > 0 {
+		if kind == sabr.FailUpstreamRefused && start > 0 && !ss.RunningLive() {
 			resumeRefused(w, r, s.refusals.refused(ss.VideoID, time.Now()))
 			return
 		}
 		if rs, _ := s.blocks.get(ss.VideoID); kind == sabr.FailVideoBlocked && rs != nil {
 			s.writeBlocked(w, r, ss.VideoID, rs)
 			return
+		}
+		if ss.RunningLive() {
+			kind = liveFailure(kind)
 		}
 		sabrFailure(w, r, kind)
 		return
@@ -142,7 +145,8 @@ func (s *Server) respondPrepared(w http.ResponseWriter, r *http.Request, ss *sab
 		s.refusals.played(ss.VideoID)
 	}
 	resp := playbackResponse{SessionID: ss.ID, VideoID: ss.VideoID, VideoItag: ss.Video.Itag, AudioItag: ss.Audio.Itag,
-		AudioTrackID: ss.Audio.AudioTrackID(), StartTimeMs: start, Generation: ss.Generation(), Ready: ready, Status: "preparing"}
+		AudioTrackID: ss.Audio.AudioTrackID(), StartTimeMs: start, Generation: ss.Generation(), Ready: ready, Status: "preparing",
+		Live: ss.Live()}
 	status := http.StatusAccepted
 	if ready {
 		m := "/sabr/playback/" + ss.ID + "/manifest"
@@ -259,6 +263,7 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 		s.acceptance.played(videoID)
 	}
 	s.awaitInit(r.Context(), ss)
+	start = ss.StartMs(start)
 	initAt := time.Since(began)
 	if isPrewarm {
 		s.Sabr.Remember(key, ss, start)
@@ -363,6 +368,7 @@ func (s *Server) sabrSeek(w http.ResponseWriter, r *http.Request) {
 	next := s.Sabr.Create(info, ss.VideoID, ss.UserID, video, audio, target, deref(p.AudioOnly), ss.Generation()+1)
 	s.Sabr.Release(ss)
 	s.awaitInit(r.Context(), next)
+	target = next.StartMs(target)
 	s.respondPrepared(w, r, next, target, s.awaitReady(r.Context(), next, target, deref(p.AudioOnly)))
 }
 

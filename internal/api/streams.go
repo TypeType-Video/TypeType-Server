@@ -200,8 +200,14 @@ func (s *Server) youtubeBootstrap(w http.ResponseWriter, r *http.Request) {
 	if m.Tags != nil {
 		resp.Tags = m.Tags
 	}
-	resp.IsLiveContent = m.IsLiveContent
+	resp.IsLiveContent = m.IsLiveContent || resp.IsLive
 	resp.SponsorBlockAvailable = false
+	if resp.IsLive && wantsLiveSabr(r) {
+		s.addLiveSabr(r.Context(), id, &resp)
+	}
+	if resp.IsLive && resp.HlsURL != "" {
+		resp.HlsURL = s.hlsPath(resp.HlsURL)
+	}
 	httpx.JSON(w, http.StatusOK, resp)
 }
 
@@ -350,6 +356,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			}
 			resp.VideoStreams, resp.VideoOnlyStreams, resp.AudioStreams, resp.DashMpdURL = []videoStream{}, []videoStream{}, []audioStream{}, ""
 		}
+		if resp.IsLive && wantsLiveSabr(r) {
+			s.addLiveSabr(r.Context(), id, &resp)
+		}
 		if resp.IsLive && resp.HlsURL != "" {
 			resp.HlsURL = s.hlsPath(resp.HlsURL)
 		}
@@ -398,11 +407,10 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 			resp.StreamSegments = wt.Chapters
 		}
 		resp.Subtitles, resp.PreviewFrames = wt.Subtitles, wt.Frames
-		if wt.Live {
-			resp.StreamType, resp.IsLive, resp.IsLiveContent = "live_stream", true, true
-		} else if wt.LiveContent {
-			resp.IsLiveContent = true
-		}
+		resp.IsLiveContent = wt.LiveContent
+	}
+	if youtubeSaysLive(wt != nil && wt.Title != "", wt != nil && wt.Live, in) {
+		resp.StreamType, resp.IsLive, resp.IsLiveContent = "live_stream", true, true
 	}
 	if in != nil {
 		if resp.Title == "" {

@@ -133,7 +133,7 @@ func (s *Server) sabrWindow(action string) http.HandlerFunc {
 		if ready {
 			httpx.JSON(w, http.StatusOK, windowReady{SessionID: ss.ID, Generation: st.Generation, Ready: true,
 				DurationMs: win.DurationMs, EndOfStream: win.EndOfStream, Audio: win.Audio, Video: win.Video,
-				StartTimeMs: win.StartTimeMs})
+				StartTimeMs: win.StartTimeMs, Live: ss.Live()})
 			return
 		}
 		resp := s.pending(ss, &req, win, st, false)
@@ -161,7 +161,7 @@ func (s *Server) pending(ss *sabr.Session, req *sabr.WindowRequest, win sabr.Win
 	retry := int64(sabrRetryAfterMs)
 	resp := windowPending{SessionID: ss.ID, Generation: st.Generation, Ready: ready, RetryAfterMs: &retry,
 		Status: "preparing", PlayerTimeMs: max(0, req.PlayerTimeMs), ReaderHeadMs: st.ReaderHead, ReaderTailMs: st.ReaderTail,
-		BufferedEdgeMs: st.ReaderHead, RetryVideoItags: []int{}}
+		BufferedEdgeMs: st.ReaderHead, RetryVideoItags: []int{}, Live: ss.Live()}
 	if ready {
 		resp.Status = "playing"
 	}
@@ -318,7 +318,7 @@ func (s *Server) sabrMedia(isInit bool) http.HandlerFunc {
 		retry := int64(sabrRetryAfterMs)
 		httpx.JSON(w, http.StatusAccepted, playbackResponse{SessionID: ss.ID, VideoID: ss.VideoID, VideoItag: ss.Video.Itag,
 			AudioItag: ss.Audio.Itag, AudioTrackID: ss.Audio.AudioTrackID(), StartTimeMs: ss.PlayerMs(), Generation: active,
-			Status: "preparing", RetryAfterMs: &retry})
+			Status: "preparing", RetryAfterMs: &retry, Live: ss.Live()})
 	}
 }
 
