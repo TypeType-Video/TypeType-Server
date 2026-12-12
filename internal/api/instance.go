@@ -113,7 +113,7 @@ func (s *Server) instance(w http.ResponseWriter, r *http.Request) {
 		PushNotifications: pushCapability{Enabled: s.features.pushEnabled, Provider: "unifiedpush",
 			EventTypes: []string{"subscription_new_video"}, MaxDevicesPerAccount: 8},
 		Recommender: recommenderCapability{Installed: s.features.recommenderURL != "",
-			Enabled: s.features.recommenderURL != "" && st.RecommenderEnabled, Experimental: true},
+			Enabled: s.features.recommenderURL != "" && st.RecommenderEnabled},
 	}
 	if s.features.oidcName != "" {
 		resp.OidcProviderName = &s.features.oidcName

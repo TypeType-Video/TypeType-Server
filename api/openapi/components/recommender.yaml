@@ -9,7 +9,10 @@ RecommenderCapability:
     enabled:
       type: boolean
       description: True when installed and the administrator switched it on for the instance.
-    experimental: { type: boolean }
+    experimental:
+      type: boolean
+      deprecated: true
+      description: Always false since 1.23.0, kept for older apps.
 RecommenderSettingsItem:
   type: object
   description: A person's own choice. Until `enabled` is true they keep the current home page.
