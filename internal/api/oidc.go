@@ -227,6 +227,9 @@ func (s *Server) oidcCallback(ctx context.Context, cfg *oidcConfig, secret []byt
 		return auth.Tokens{}, "", err
 	}
 	t, err := s.Auth.IssueForOwner(ctx, user)
+	if errors.Is(err, auth.ErrSuspended) {
+		return auth.Tokens{}, "", errors.New("Account suspended")
+	}
 	if err != nil {
 		return auth.Tokens{}, "", errors.New("Failed to create session")
 	}

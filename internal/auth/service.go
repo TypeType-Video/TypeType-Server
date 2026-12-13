@@ -74,7 +74,8 @@ func (s *Service) accessToken(userID, sessionID string) string {
 }
 
 // Issue creates or rotates a session: a new access token and a new refresh token, the refresh token stored hashed.
-// It refuses a session id that belongs to another user.
+// It refuses a session id that belongs to another user, and a suspended account: the share lock makes a suspension
+// running at the same time wait, so it also ends this session.
 func (s *Service) Issue(ctx context.Context, userID, sessionID string) (Tokens, error) {
 	if sessionID == "" {
 		sessionID = UUID()
@@ -83,8 +84,10 @@ func (s *Service) Issue(ctx context.Context, userID, sessionID string) (Tokens, 
 	refresh := UUID() + UUID()
 	access := s.accessToken(userID, sessionID)
 	expires := now + s.Session.RefreshTTL.Milliseconds()
-	tag, err := s.db.Exec(ctx, `INSERT INTO sessions (id, user_id, token, refresh_token_hash, created_at, expires_at, revoked_at)
-VALUES ($1, $2, $3, $4, $5, $6, NULL)
+	tag, err := s.db.Exec(ctx, `WITH account AS (SELECT suspended FROM users WHERE id IN (`+
+		strings.ReplaceAll(accountUsers, "$1", "$2::text")+`) FOR SHARE)
+INSERT INTO sessions (id, user_id, token, refresh_token_hash, created_at, expires_at, revoked_at)
+SELECT $1, $2::text, $3, $4, $5::bigint, $6::bigint, NULL WHERE NOT EXISTS (SELECT 1 FROM account WHERE suspended)
 ON CONFLICT (id) DO UPDATE SET token = EXCLUDED.token, refresh_token_hash = EXCLUDED.refresh_token_hash,
   expires_at = EXCLUDED.expires_at, revoked_at = NULL WHERE sessions.user_id = EXCLUDED.user_id`,
 		sessionID, userID, access, refreshHash(refresh), now, expires)
@@ -92,6 +95,13 @@ ON CONFLICT (id) DO UPDATE SET token = EXCLUDED.token, refresh_token_hash = EXCL
 		return Tokens{}, err
 	}
 	if tag.RowsAffected() == 0 {
+		on, err := s.suspended(ctx, userID)
+		if err != nil {
+			return Tokens{}, err
+		}
+		if on {
+			return Tokens{}, ErrSuspended
+		}
 		return Tokens{}, errors.New("session belongs to another user")
 	}
 	s.forget(sessionID)
@@ -114,6 +124,9 @@ func (s *Service) Refresh(ctx context.Context, refresh string) (Tokens, bool, er
 		return Tokens{}, false, nil
 	}
 	t, err := s.Issue(ctx, user, id)
+	if errors.Is(err, ErrSuspended) {
+		return Tokens{}, false, nil
+	}
 	return t, err == nil, err
 }
 
