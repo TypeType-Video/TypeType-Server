@@ -1,5 +1,6 @@
 Health:
   get:
+    security: []
     tags: [health]
     summary: Server liveness check
     responses:

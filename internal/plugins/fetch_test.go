@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,9 @@ func TestFetchGuards(t *testing.T) {
 		switch r.URL.Path {
 		case "/ok":
 			w.Write([]byte("hello " + r.Header.Get("User-Agent")))
+		case "/write":
+			b, _ := io.ReadAll(r.Body)
+			w.Write([]byte(r.Method + " " + string(b)))
 		case "/to-other":
 			http.Redirect(w, r, "https://evil.example.net/", http.StatusFound)
 		case "/loop":
@@ -58,12 +62,23 @@ func TestFetchGuards(t *testing.T) {
 		{"https://api.example.org/big", "", "too_large"},
 		{"https://127.0.0.1/", "", "private_address"},
 		{"https://api.example.org/ok", "DELETE", "bad_request"},
+		{"https://api.example.org/ok", "PUT", "bad_request"},
+		{"https://api.example.org/ok", "CONNECT", "bad_request"},
 	}
 	for _, c := range cases {
 		r := f.do(ctx, p, FetchRequest{URL: c.url, Method: c.method})
 		if r.Error == nil || r.Error.Code != c.code {
 			t.Fatalf("%s %s = %+v, want %s", c.method, c.url, r.Error, c.code)
 		}
+	}
+	for _, method := range []string{"PUT", "PATCH", "DELETE"} {
+		r := f.send(ctx, p, FetchRequest{URL: "https://api.example.org/write", Method: method, Body: "x"}, true)
+		if r.Error != nil || r.Body != method+" x" {
+			t.Fatalf("%s for a user = %+v", method, r)
+		}
+	}
+	if r := f.send(ctx, p, FetchRequest{URL: "https://api.example.org/ok", Method: "CONNECT"}, true); r.Error == nil {
+		t.Fatal("CONNECT must stay refused")
 	}
 }
 

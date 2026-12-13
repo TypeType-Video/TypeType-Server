@@ -56,7 +56,7 @@ func (m *Manager) fromIndex(ctx context.Context, id string, current *record, app
 		return err
 	}
 	rel := e.Latest()
-	if e.Category != CategoryService || rel == nil {
+	if e.Category != CategoryService && e.Category != CategoryAccount || rel == nil {
 		return fmt.Errorf("%s has no release this server can run", id)
 	}
 	if current != nil && current.Current.Version == rel.Version {

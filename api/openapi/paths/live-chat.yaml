@@ -1,5 +1,6 @@
 YoutubeLiveChat:
   get:
+    security: []
     tags: [extraction]
     summary: Stream read-only YouTube live chat messages
     description: |

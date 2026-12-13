@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS subscription_group_memberships (
     CONSTRAINT fk_subscription_group_memberships_group_id__id FOREIGN KEY (group_id) REFERENCES subscription_groups(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS subscription_group_memberships_user_id_channel_url ON subscription_group_memberships (user_id, channel_url);
+ALTER TABLE subscription_groups ADD COLUMN IF NOT EXISTS hidden_from_all BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS focus_settings (
     user_id TEXT NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT FALSE,

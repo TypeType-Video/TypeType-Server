@@ -92,16 +92,21 @@ func (s *Server) adminRoutes(rt *Router) {
 	suspend := func(on bool) http.HandlerFunc {
 		return s.adminOnly(func(w http.ResponseWriter, r *http.Request, admin string) {
 			id := r.PathValue("id")
-			if id == admin {
-				plain(w, r, http.StatusForbidden, "Cannot suspend your own account")
-				return
-			}
-			tag, err := s.DB.Exec(r.Context(), "UPDATE users SET suspended = $2, updated_at = $3 WHERE id = $1", id, on, time.Now().UnixMilli())
+			own, err := s.Auth.SameAccount(r.Context(), admin, id)
 			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			if tag.RowsAffected() == 0 {
+			if own {
+				plain(w, r, http.StatusForbidden, "Cannot suspend your own account")
+				return
+			}
+			found, err := s.Auth.SetSuspended(r.Context(), id, on)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if !found {
 				plain(w, r, http.StatusNotFound, "User not found")
 				return
 			}

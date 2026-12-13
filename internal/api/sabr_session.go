@@ -56,7 +56,7 @@ func (s *Server) sabrDescriptor(w http.ResponseWriter, r *http.Request) {
 	start = max(start, 0)
 	if start > 0 {
 		if left := s.refusals.wait(videoID, time.Now()); left > 0 {
-			resumeRefused(w, r, left)
+			s.refuseResume(w, r, videoID, left)
 			return
 		}
 	}

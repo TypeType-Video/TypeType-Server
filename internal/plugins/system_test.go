@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"typetype.dev/server/internal/db"
 )
 
@@ -23,6 +25,7 @@ func TestPluginsStayOffUntilTurnedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	lockPluginSystem(t, pool)
 	const id = "dev.typetype.fixture"
 	clean := func() {
 		pool.Exec(ctx, "DELETE FROM plugin_system")
@@ -76,4 +79,23 @@ func TestPluginsStayOffUntilTurnedOn(t *testing.T) {
 	if restarted := start(); !restarted.On() || restarted.ByID(id) == nil {
 		t.Fatal("plugins were off after a restart while turned on")
 	}
+}
+
+// lockPluginSystem keeps tests that turn plugins on or off, in any package, from running at the same time on the
+// shared test database.
+func lockPluginSystem(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(7310422)"); err != nil {
+		conn.Release()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		conn.Exec(context.Background(), "SELECT pg_advisory_unlock(7310422)")
+		conn.Release()
+	})
 }

@@ -1,5 +1,6 @@
 ProviderMedia:
   get:
+    security: []
     tags: [playback]
     summary: Retrieve provider media through an opaque temporary handle
     description: >-

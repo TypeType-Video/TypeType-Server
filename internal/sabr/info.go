@@ -98,6 +98,8 @@ type Info struct {
 	Title       string
 	Expires     time.Time
 	Live        bool
+	Broadcast   bool
+	PostLive    bool
 	Meta        Meta
 }
 
@@ -158,6 +160,8 @@ func parseSession(videoID string, raw []byte) (*Info, error) {
 	if t.HlsManifest != nil {
 		in.HlsURL = *t.HlsManifest
 	}
+	in.Broadcast = broadcastURL(t.URL)
+	in.PostLive = in.Broadcast && !t.Metadata.IsLive
 	if t.UserAgent != "" {
 		in.UserAgent = t.UserAgent
 	}

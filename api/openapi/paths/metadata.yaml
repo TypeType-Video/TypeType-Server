@@ -1,5 +1,6 @@
 Instance:
   get:
+    security: []
     tags: [metadata]
     summary: Public instance metadata
     responses:
@@ -10,7 +11,7 @@ Instance:
             $ref: ../components/common.yaml#/RequestIdHeader
           Cache-Control:
             description: Public cache policy for instance metadata.
-            schema: { type: string, example: public, max-age=300 }
+            schema: { type: string, example: "public, max-age=300" }
         content:
           application/json:
             schema:

@@ -1,5 +1,6 @@
 SavedPlaylists:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List public playlists saved by the current user
     responses:
@@ -17,6 +18,7 @@ SavedPlaylists:
       '401':
         $ref: ../components/common.yaml#/JsonError
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Save a public YouTube playlist to the current user's library
     requestBody:
@@ -54,6 +56,7 @@ SavedPlaylist:
       required: true
       schema: { type: string }
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Remove a saved public playlist from the current user's library
     responses:

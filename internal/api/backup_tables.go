@@ -26,6 +26,7 @@ var backupTables = map[string]backupTable{
 		cols: []string{"url", "title", "thumbnail", "duration", "added_at", "channel_name", "channel_url", "channel_avatar", "view_count", "published_at"}},
 	"favorites": {table: "favorites", order: "favorited_at DESC",
 		cols: []string{"video_url", "favorited_at", "title", "thumbnail", "duration", "channel_name", "channel_url", "channel_avatar", "view_count", "published_at"}},
+	"dislikes":      {table: "disliked_videos", order: "disliked_at DESC", cols: []string{"video_url", "disliked_at"}},
 	"progress":      {table: "progress", order: "updated_at DESC", cols: []string{"video_url", "position", "updated_at"}},
 	"searchHistory": {table: "search_history", order: "searched_at DESC", newID: true, cols: []string{"id", "term", "searched_at"}},
 	"savedPlaylists": {table: "saved_playlists", order: "saved_at DESC", newID: true,
@@ -34,12 +35,16 @@ var backupTables = map[string]backupTable{
 	"blockedChannels": {table: "blocked_channels", order: "blocked_at DESC", where: "scope = 'user'",
 		cols: []string{"channel_url AS url", "name", "thumbnail_url", "blocked_at"}},
 	"blockedVideos":   {table: "blocked_videos", order: "blocked_at DESC", where: "scope = 'user'", cols: []string{"video_url AS url", "blocked_at"}},
+	"hiddenVideos":    {table: "hidden_videos", order: "hidden_at DESC", cols: []string{"video_url AS url", "place", "hidden_at"}},
 	"blockedKeywords": {table: "blocked_keywords", order: "blocked_at DESC", where: "scope = 'user'", cols: []string{"keyword", "blocked_at"}},
 	"allowedChannels": {table: "allowed_channels", order: "allowed_at DESC", where: "scope = 'user'",
 		cols: []string{"channel_url AS url", "name", "thumbnail_url", "allowed_at"}},
 	"allowedPlaylists": {table: "allowed_playlists", order: "allowed_at DESC", where: "scope = 'user'",
 		cols: []string{"playlist_url AS url", "title", "thumbnail_url", "uploader_name", "allowed_at"}},
 }
+
+// contentFilterTables are the backupTables of the contentFilters section.
+var contentFilterTables = []string{"blockedChannels", "blockedVideos", "blockedKeywords", "allowedChannels", "allowedPlaylists", "hiddenVideos"}
 
 func camel(col string) string {
 	if _, alias, ok := strings.Cut(col, " AS "); ok {

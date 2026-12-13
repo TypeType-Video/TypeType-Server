@@ -47,8 +47,9 @@ func (s *Server) restoreBackup(ctx context.Context, user string, b *backupFile, 
 			for _, g := range b.SubscriptionGroups {
 				id := auth.UUID()
 				name, _ := g["name"].(string)
-				if _, err := tx.Exec(ctx, `INSERT INTO subscription_groups (id, user_id, name, normalized_name, created_at, updated_at) VALUES ($1, $2, $3, lower($3), $4, $5)`,
-					id, user, name, jsonValue(g["createdAt"]), jsonValue(g["updatedAt"])); err != nil {
+				hidden, _ := g["hiddenFromAll"].(bool)
+				if _, err := tx.Exec(ctx, `INSERT INTO subscription_groups (id, user_id, name, normalized_name, hidden_from_all, created_at, updated_at)
+VALUES ($1, $2, $3, lower($3), $4, $5, $6)`, id, user, name, hidden, jsonValue(g["createdAt"]), jsonValue(g["updatedAt"])); err != nil {
 					return nil, err
 				}
 				chans, _ := g["channelUrls"].([]any)
@@ -85,6 +86,12 @@ func (s *Server) restoreBackup(ctx context.Context, user string, b *backupFile, 
 			return nil, err
 		}
 	}
+	if cats["favorites"] && b.Dislikes != nil {
+		n, err := restoreTable(ctx, tx, user, backupTables["dislikes"], b.Dislikes, nil, nil)
+		if err := put("dislikes", n, err); err != nil {
+			return nil, err
+		}
+	}
 	if cats["playlists"] {
 		tx.Exec(ctx, "DELETE FROM playlist_videos WHERE user_id = $1", user)
 		tx.Exec(ctx, "DELETE FROM playlists WHERE user_id = $1", user)
@@ -113,9 +120,12 @@ func (s *Server) restoreBackup(ctx context.Context, user string, b *backupFile, 
 		out["playlists"], out["playlistVideos"] = len(b.Playlists), videos
 	}
 	if cats["contentFilters"] {
-		for _, k := range []string{"blockedChannels", "blockedVideos", "blockedKeywords", "allowedChannels", "allowedPlaylists"} {
+		for _, k := range contentFilterTables {
 			var adjust func(map[string]any)
+			fixed := []fixedCol{{"scope", "user"}}
 			switch k {
+			case "hiddenVideos":
+				fixed = nil
 			case "blockedKeywords":
 				adjust = func(it map[string]any) { kw, _ := it["keyword"].(string); it["keyword"] = normalizeKeyword(kw) }
 			case "allowedChannels":
@@ -123,7 +133,7 @@ func (s *Server) restoreBackup(ctx context.Context, user string, b *backupFile, 
 			case "allowedPlaylists":
 				adjust = func(it map[string]any) { u, _ := it["url"].(string); it["url"] = playlistKey(u) }
 			}
-			n, err := restoreTable(ctx, tx, user, backupTables[k], b.ContentFilters[k], []fixedCol{{"scope", "user"}}, adjust)
+			n, err := restoreTable(ctx, tx, user, backupTables[k], b.ContentFilters[k], fixed, adjust)
 			if err := put(k, n, err); err != nil {
 				return nil, err
 			}

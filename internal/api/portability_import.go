@@ -149,7 +149,14 @@ channel_url, channel_avatar, view_count, published_at) VALUES ($1, $2, $3, $4, $
 		}
 	case portability.Favorites:
 		if err = clear("favorites"); err == nil {
+			err = clear("disliked_videos")
+		}
+		if err == nil {
 			err = each(func(r *portability.Record) (int64, error) {
+				if r.Type == portability.TypeDislike {
+					return added(tx.Exec(ctx, "INSERT INTO disliked_videos (user_id, video_url, disliked_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+						user, r.VideoURL, r.CreatedAt))
+				}
 				v := r.Video
 				if r.Type != portability.TypeFavorite || v == nil {
 					return 0, nil
@@ -350,6 +357,9 @@ func (p portabilityPort) filters(ctx context.Context, tx pgx.Tx, user string, sr
 				return err
 			}
 		}
+		if _, err := tx.Exec(ctx, "DELETE FROM hidden_videos WHERE user_id = $1", user); err != nil {
+			return err
+		}
 	}
 	return src.ForEach(portability.ContentFilters, func(r *portability.Record) error {
 		if r.Type != portability.TypeContentFilter {
@@ -364,6 +374,13 @@ VALUES ($1, 'user', $2, $3, $4, $5) ON CONFLICT DO NOTHING`, user, r.Value, r.La
 		case "blockedVideo":
 			n, err = added(tx.Exec(ctx, "INSERT INTO blocked_videos (user_id, scope, video_url, blocked_at) VALUES ($1, 'user', $2, $3) ON CONFLICT DO NOTHING",
 				user, r.Value, r.CreatedAt))
+		case "hiddenVideo":
+			var meta struct {
+				Place string `json:"place"`
+			}
+			json.Unmarshal(r.Metadata, &meta)
+			n, err = added(tx.Exec(ctx, "INSERT INTO hidden_videos (user_id, place, video_url, hidden_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+				user, meta.Place, r.Value, r.CreatedAt))
 		case "blockedKeyword":
 			n, err = added(tx.Exec(ctx, "INSERT INTO blocked_keywords (user_id, scope, keyword, blocked_at) VALUES ($1, 'user', $2, $3) ON CONFLICT DO NOTHING",
 				user, normalizeKeyword(r.Value), r.CreatedAt))

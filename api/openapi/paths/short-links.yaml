@@ -1,5 +1,6 @@
 BilibiliShortLink:
   get:
+    security: []
     tags: [links]
     summary: Resolve a b23.tv share link to its bilibili.com page
     description: The server follows the single redirect of b23.tv and answers only when it leads to a bilibili.com page.
@@ -14,4 +15,4 @@ BilibiliShortLink:
               type: object
               required: [url]
               properties: { url: { type: string } }
-      '404': { description: Unknown link, or a redirect that does not lead to bilibili.com }
+      '404': { description: "Unknown link, or a redirect that does not lead to bilibili.com" }

@@ -7,11 +7,15 @@ import (
 )
 
 // Policy is a manifest's network lists with the admin settings applied: the hosts as the admin approved them.
+// Playback is the admin's leave for the plugin to receive what users who turn it on play; Sockets are the hosts it
+// may then hold WebSockets open to for them.
 type Policy struct {
 	Fetch    []string `json:"fetch"`
 	Media    []string `json:"media"`
 	URLs     []string `json:"urls"`
 	AnyMedia bool     `json:"anyMedia"`
+	Sockets  []string `json:"sockets,omitempty"`
+	Playback bool     `json:"playback,omitempty"`
 }
 
 func resolvePolicy(m *Manifest, settings map[string]any) Policy {
@@ -31,7 +35,10 @@ func resolvePolicy(m *Manifest, settings map[string]any) Policy {
 		slices.Sort(out)
 		return slices.Compact(out)
 	}
-	p := Policy{Fetch: expand(m.Network.Fetch), URLs: expand(m.Network.URLs)}
+	p := Policy{Fetch: expand(m.Network.Fetch), URLs: expand(m.Network.URLs), Playback: m.Has(FnPlayback)}
+	if len(m.Network.Sockets) > 0 {
+		p.Sockets = expand(m.Network.Sockets)
+	}
 	for _, h := range m.Network.Media {
 		if h == "*" {
 			p.AnyMedia = true
@@ -43,14 +50,14 @@ func resolvePolicy(m *Manifest, settings map[string]any) Policy {
 
 // Covers says whether every host of q is already approved in p: an update that needs more asks the admin again.
 func (p Policy) Covers(q Policy) bool {
-	for _, pair := range [][2][]string{{p.Fetch, q.Fetch}, {p.Media, q.Media}, {p.URLs, q.URLs}} {
+	for _, pair := range [][2][]string{{p.Fetch, q.Fetch}, {p.Media, q.Media}, {p.URLs, q.URLs}, {p.Sockets, q.Sockets}} {
 		for _, h := range pair[1] {
 			if !slices.Contains(pair[0], h) {
 				return false
 			}
 		}
 	}
-	return p.AnyMedia || !q.AnyMedia
+	return (p.AnyMedia || !q.AnyMedia) && (p.Playback || !q.Playback)
 }
 
 func settingList(settings map[string]any, m *Manifest, key string) []string {
@@ -104,6 +111,8 @@ func matchHost(list []string, host string) bool {
 }
 
 func (p Policy) AllowsFetch(host string) bool { return matchHost(p.Fetch, host) }
+
+func (p Policy) AllowsSocket(host string) bool { return matchHost(p.Sockets, host) }
 
 func (p Policy) AllowsMedia(host string) bool {
 	return p.AnyMedia || matchHost(p.Media, host) || matchHost(p.Fetch, host)

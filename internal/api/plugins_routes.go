@@ -18,6 +18,7 @@ func (s *Server) pluginRoutes(rt *Router) {
 	rt.Handle("GET", "/streams/plugin", s.zones.streams.Limit(nil, s.pluginStream))
 	s.pluginMediaRoutes(rt)
 	s.pluginAdminRoutes(rt)
+	s.accountPluginRoutes(rt)
 }
 
 func formatOf(mime string) string {

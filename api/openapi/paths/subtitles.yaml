@@ -1,5 +1,6 @@
 YoutubeSubtitle:
   get:
+    security: []
     tags: [playback]
     summary: Retrieve a YouTube subtitle track
     description: >-

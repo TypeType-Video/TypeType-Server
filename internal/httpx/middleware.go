@@ -103,6 +103,8 @@ func MetricPath(p string) string {
 		return p
 	case strings.HasPrefix(p, "/progress/"):
 		return "/progress/{videoUrl}"
+	case strings.HasPrefix(p, "/dislikes/"):
+		return "/dislikes/{videoUrl}"
 	case strings.HasPrefix(p, "/favorites/"):
 		return "/favorites/{videoUrl}"
 	case strings.HasPrefix(p, "/watch-later/"):

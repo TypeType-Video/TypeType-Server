@@ -12,10 +12,14 @@ const (
 	FnChannel    = "channel"
 	FnComments   = "comments"
 	FnTrending   = "trending"
+	FnPlayback   = "playback"
 )
 
 // Capabilities a manifest may declare; each one maps to the exported function of the same name.
-var Capabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending}
+var Capabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending, FnPlayback}
+
+// serviceCapabilities make a plugin a service: it shows in the service picker and owns links.
+var serviceCapabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending}
 
 type Manifest struct {
 	ID           string    `json:"id"`
@@ -28,16 +32,19 @@ type Manifest struct {
 	Capabilities []string  `json:"capabilities"`
 	Network      Network   `json:"network"`
 	Settings     []Setting `json:"settings,omitempty"`
+	Account      *Account  `json:"account,omitempty"`
 	Tests        []Test    `json:"tests,omitempty"`
 }
 
 // Network lists every host the plugin may reach. Each list holds host names, "*.example.org" wildcards, or
 // "setting:<key>" to take the hosts from an admin setting. Media may also hold "*": any public host, which the admin
-// sees as such before approving.
+// sees as such before approving. Sockets are the hosts a plugin may hold a WebSocket open to, for a user who turned
+// it on.
 type Network struct {
-	Fetch []string `json:"fetch"`
-	Media []string `json:"media"`
-	URLs  []string `json:"urls"`
+	Fetch   []string `json:"fetch"`
+	Media   []string `json:"media"`
+	URLs    []string `json:"urls"`
+	Sockets []string `json:"sockets,omitempty"`
 }
 
 type Setting struct {
@@ -52,6 +59,7 @@ const (
 	SettingString = "string"
 	SettingList   = "list"
 	SettingBool   = "bool"
+	SettingSecret = "secret"
 )
 
 // Test is a request the server runs before it activates a plugin version. The call must succeed and, when

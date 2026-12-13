@@ -32,11 +32,22 @@ func TestMain(m *testing.M) {
 // fixture builds testdata/fixture for one manifest flavour, once per test binary.
 func fixture(t testing.TB, flavour string) []byte {
 	t.Helper()
-	v, _ := fixtureOnce.LoadOrStore(flavour, sync.OnceValues(func() ([]byte, error) {
-		out := filepath.Join(fixtureDir, flavour+".wasm")
+	return build(t, "fixture", flavour)
+}
+
+// accountFixture builds testdata/account, the plugin that runs for users.
+func accountFixture(t testing.TB) []byte {
+	t.Helper()
+	return build(t, "account", "account")
+}
+
+func build(t testing.TB, dir, flavour string) []byte {
+	t.Helper()
+	v, _ := fixtureOnce.LoadOrStore(dir+"/"+flavour, sync.OnceValues(func() ([]byte, error) {
+		out := filepath.Join(fixtureDir, dir+"-"+flavour+".wasm")
 		cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-buildmode=c-shared",
 			"-ldflags", "-X main.flavour="+flavour, "-o", out, ".")
-		cmd.Dir = filepath.Join("testdata", "fixture")
+		cmd.Dir = filepath.Join("testdata", dir)
 		cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("%v: %s", err, b)

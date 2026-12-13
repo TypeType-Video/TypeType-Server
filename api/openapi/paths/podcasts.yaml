@@ -1,5 +1,6 @@
 Podcasts:
   get:
+    security: []
     tags: [extraction]
     summary: Get YouTube channel podcasts and episodes
     parameters:
@@ -33,6 +34,7 @@ Podcasts:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 PodcastEpisodes:
   get:
+    security: []
     tags: [extraction]
     summary: Get YouTube podcast playlist episodes
     parameters:

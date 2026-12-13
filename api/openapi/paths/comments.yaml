@@ -1,5 +1,6 @@
 Comments:
   get:
+    security: []
     tags: [extraction]
     summary: Get comments for a stream
     parameters:
@@ -30,6 +31,7 @@ Comments:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 Replies:
   get:
+    security: []
     tags: [extraction]
     summary: Get replies for a comment thread
     parameters:
@@ -60,6 +62,7 @@ Replies:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 Voice:
   get:
+    security: []
     tags: [extraction]
     summary: Get the audio of a YouTube comment voice reply
     description: Returns the whole voice reply as an MP4 AAC file. Only audio-only media up to two minutes are served.
@@ -78,4 +81,36 @@ Voice:
       '400':
         $ref: ../components/common.yaml#/JsonError
       '422':
+        $ref: ../components/common.yaml#/JsonError
+Translate:
+  post:
+    security: []
+    tags: [extraction]
+    summary: Translate a YouTube comment
+    description: Uses the translation youtube.com offers on its own comments, without any account.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [text, language]
+            properties:
+              text: { type: string, maxLength: 20000, description: The `text` of a comment or of a reply. }
+              language: { type: string, example: fr, description: BCP 47 tag of the language to translate into. }
+    responses:
+      '200':
+        description: The translated text, in the same form as the `text` of a comment.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+      '400':
+        $ref: ../components/common.yaml#/JsonError
+      '422':
+        $ref: ../components/common.yaml#/JsonError
+      '503':
         $ref: ../components/common.yaml#/JsonError

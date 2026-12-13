@@ -1,5 +1,6 @@
 Channel:
   get:
+    security: []
     tags: [extraction]
     summary: Get channel metadata and videos
     parameters:
@@ -39,6 +40,7 @@ Channel:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 ChannelPlaylists:
   get:
+    security: []
     tags: [extraction]
     summary: Get channel playlists
     parameters:
@@ -77,6 +79,7 @@ ChannelPlaylists:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 ChannelPosts:
   get:
+    security: []
     tags: [extraction]
     summary: Get YouTube channel community posts
     parameters:
@@ -112,6 +115,7 @@ ChannelPosts:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 ChannelPage:
   post:
+    security: []
     tags: [extraction]
     summary: Get channel metadata and videos with pagination cursor in JSON body
     requestBody:

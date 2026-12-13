@@ -55,6 +55,7 @@ progress, watched_at) VALUES ($1, $2, $3, 'Title', '', 'Chan', 'https://www.yout
 			return []Dated{{"c1", "One", 10}, {"c2", "Two", 20}}, nil
 		},
 		BlockedOwn:           func(context.Context, string) ([]Dated, error) { return nil, nil },
+		Disliked:             func(context.Context, string) ([]Dated, error) { return []Dated{{"disliked:x", "x", 5}}, nil },
 		WatchHistoryDisabled: func(context.Context, string) bool { return false },
 	}
 	cats, err := Overview(ctx, pool, src, feedback, user, Settings{ExcludedItems: []string{"history:" + user + "a"}})
@@ -67,7 +68,7 @@ progress, watched_at) VALUES ($1, $2, $3, 'Title', '', 'Chan', 'https://www.yout
 		*history.Items[0].ThumbnailURL != "https://i.ytimg.com/vi/aaaaaaaaaaa/mqdefault.jpg" {
 		t.Fatalf("history %+v", history)
 	}
-	if cats[1].Count != 1 || cats[2].Count != 1 || cats[3].Items[0].ID != "subscription:c2" || *cats[3].OldestAt != 10 || cats[5].Count != 1 {
+	if cats[1].Count != 1 || cats[2].Count != 1 || cats[3].Items[0].ID != "subscription:c2" || *cats[3].OldestAt != 10 || cats[5].Count != 2 || *cats[5].OldestAt != 5 {
 		t.Fatalf("categories %+v", cats)
 	}
 	known, err := KnownVideos(ctx, pool, user, []string{"https://www.youtube.com/shorts/bbbbbbbbbbb", "https://never"})

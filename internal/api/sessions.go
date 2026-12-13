@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"typetype.dev/server/internal/plugins"
 )
 
 const (
@@ -52,18 +54,21 @@ func newActivity() *activity {
 }
 
 type activityRequest struct {
-	ClientName    *string `json:"clientName"`
-	ClientVersion *string `json:"clientVersion"`
-	DeviceID      *string `json:"deviceId"`
-	DeviceName    *string `json:"deviceName"`
-	DeviceType    *string `json:"deviceType"`
-	VideoURL      *string `json:"videoUrl"`
-	Title         *string `json:"title"`
-	Thumbnail     *string `json:"thumbnail"`
-	ChannelName   *string `json:"channelName"`
-	PositionMs    int64   `json:"positionMs"`
-	DurationMs    *int64  `json:"durationMs"`
-	Paused        bool    `json:"paused"`
+	ClientName    *string  `json:"clientName"`
+	ClientVersion *string  `json:"clientVersion"`
+	DeviceID      *string  `json:"deviceId"`
+	DeviceName    *string  `json:"deviceName"`
+	DeviceType    *string  `json:"deviceType"`
+	VideoURL      *string  `json:"videoUrl"`
+	Title         *string  `json:"title"`
+	Thumbnail     *string  `json:"thumbnail"`
+	ChannelName   *string  `json:"channelName"`
+	PositionMs    int64    `json:"positionMs"`
+	DurationMs    *int64   `json:"durationMs"`
+	Paused        bool     `json:"paused"`
+	ChannelURL    *string  `json:"channelUrl"`
+	IsLive        *bool    `json:"isLive"`
+	PlaybackSpeed *float64 `json:"playbackSpeed"`
 }
 
 func text(p *string, limit int) *string {
@@ -102,7 +107,10 @@ func (s *Server) sessionRoutes(rt *Router) {
 			if kind != "activity" {
 				s.DB.QueryRow(r.Context(), "SELECT EXISTS (SELECT 1 FROM presence_keys WHERE user_id = $1)", user).Scan(&keyed)
 			}
-			s.activity.report(user, kind, &req, r.UserAgent(), err == nil && st.ActiveSessionsEnabled, keyed)
+			np := s.activity.report(user, kind, &req, r.UserAgent(), err == nil && st.ActiveSessionsEnabled, keyed)
+			if kind == "stop" || kind != "activity" && np != nil {
+				s.plugins.Playback(user, playbackEvent(kind, np, &req))
+			}
 			w.WriteHeader(http.StatusNoContent)
 		})
 	}
@@ -113,8 +121,9 @@ func (s *Server) sessionRoutes(rt *Router) {
 }
 
 // report records the session when the admin turned session tracking on, and the presence only for a user who
-// holds a presence key, as ActiveSessionService and PresenceService do separately.
-func (a *activity) report(user, kind string, req *activityRequest, ua string, sessions, presence bool) {
+// holds a presence key, as ActiveSessionService and PresenceService do separately. It returns what plays now,
+// nil once playback stopped.
+func (a *activity) report(user, kind string, req *activityRequest, ua string, sessions, presence bool) *nowPlaying {
 	now := time.Now().UnixMilli()
 	device := ""
 	if req.DeviceID != nil {
@@ -133,6 +142,7 @@ func (a *activity) report(user, kind string, req *activityRequest, ua string, se
 		}
 	}
 	prev := a.sessions[id]
+	var playing *nowPlaying
 	rec := &activeSession{ID: id, UserID: user, ClientName: text(req.ClientName, 80), ClientVersion: text(req.ClientVersion, 80),
 		DeviceID: text(req.DeviceID, 120), DeviceName: text(req.DeviceName, 120), DeviceType: text(req.DeviceType, 40),
 		UserAgent: text(&ua, 300), LastActivityAt: now}
@@ -152,6 +162,7 @@ func (a *activity) report(user, kind string, req *activityRequest, ua string, se
 			np.Title = *req.Title
 		}
 		if np.VideoURL != "" {
+			playing = &np
 			rec.NowPlaying = &np
 			if presence {
 				a.presence[user] = np
@@ -167,4 +178,42 @@ func (a *activity) report(user, kind string, req *activityRequest, ua string, se
 	if sessions {
 		a.sessions[id] = rec
 	}
+	return playing
+}
+
+// playbackEvent is a playback report as account plugins receive it: the merged now playing, plus what only the
+// report carries.
+func playbackEvent(kind string, np *nowPlaying, req *activityRequest) plugins.PlaybackEvent {
+	if kind == "stop" || np == nil {
+		return plugins.PlaybackEvent{State: plugins.StateStopped}
+	}
+	ev := plugins.PlaybackEvent{State: plugins.StatePlaying, PositionMs: np.PositionMs}
+	if t := text(&np.VideoURL, 2000); t != nil {
+		ev.VideoURL = *t
+	}
+	if t := text(&np.Title, 300); t != nil {
+		ev.Title = *t
+	}
+	if np.Paused {
+		ev.State = plugins.StatePaused
+	}
+	if t := text(np.ChannelName, 200); t != nil {
+		ev.ChannelName = *t
+	}
+	if t := text(np.Thumbnail, 2000); t != nil {
+		ev.Thumbnail = *t
+	}
+	if t := text(req.ChannelURL, 2000); t != nil {
+		ev.ChannelURL = *t
+	}
+	if np.DurationMs != nil && *np.DurationMs > 0 {
+		ev.DurationMs = *np.DurationMs
+	}
+	if req.IsLive != nil {
+		ev.IsLive = *req.IsLive
+	}
+	if req.PlaybackSpeed != nil && *req.PlaybackSpeed > 0 && *req.PlaybackSpeed <= 16 {
+		ev.Speed = *req.PlaybackSpeed
+	}
+	return ev
 }

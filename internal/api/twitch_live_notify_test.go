@@ -47,8 +47,10 @@ func TestTwitchLiveNotifications(t *testing.T) {
 		fmt.Fprintf(w, `{"items":[
 {"id":"old","title":"Already on","user":{"login":"early","displayName":"Early"},"startedAt":%q},
 {"id":"new","title":"Speedrun","user":{"login":"runner","displayName":"Runner","avatarUrl":"https://a/r.png"},
-"game":{"name":"Celeste"},"startedAt":%q}],"hasMore":false}`,
-			since.Add(-time.Minute).Format(time.RFC3339), since.Add(10*time.Minute).Format(time.RFC3339))
+"game":{"name":"Celeste"},"startedAt":%q},
+{"id":"blank","title":"","user":{"login":"starting","displayName":"Starting"},"startedAt":%q}],"hasMore":false}`,
+			since.Add(-time.Minute).Format(time.RFC3339), since.Add(10*time.Minute).Format(time.RFC3339),
+			time.Now().Format(time.RFC3339))
 	}))
 	defer live.Close()
 	t.Setenv("TWITCH_SERVICE_URL", live.URL)

@@ -1,5 +1,6 @@
 Subscriptions:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List the current user's subscriptions
     description: Omit both filters for the global list. Use groupId for one named group or ungrouped=true for subscriptions in no groups.
@@ -24,6 +25,7 @@ Subscriptions:
       '401': { $ref: ../components/common.yaml#/JsonError }
       '404': { $ref: ../components/common.yaml#/JsonError }
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Subscribe to a channel
     requestBody:
@@ -40,6 +42,7 @@ Subscriptions:
       '400': { $ref: ../components/common.yaml#/JsonError }
       '401': { $ref: ../components/common.yaml#/JsonError }
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Unsubscribe from a channel
     parameters:
@@ -54,6 +57,7 @@ Subscriptions:
       '404': { $ref: ../components/common.yaml#/JsonError }
 SubscriptionGroupMemberships:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List subscriptions with their group memberships
     description: Returns every current subscription once, with all account-owned group IDs assigned to that channel. Ungrouped subscriptions have an empty groupIds array.
@@ -68,6 +72,7 @@ SubscriptionGroupMemberships:
       '401': { $ref: ../components/common.yaml#/JsonError }
 SubscriptionGroups:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List the current user's subscription groups
     responses:
@@ -80,6 +85,7 @@ SubscriptionGroups:
               items: { $ref: ../components/subscriptions.yaml#/SubscriptionGroupItem }
       '401': { $ref: ../components/common.yaml#/JsonError }
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Create a subscription group
     requestBody:
@@ -103,20 +109,22 @@ SubscriptionGroup:
       required: true
       schema: { type: string, format: uuid }
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Rename a subscription group
     requestBody:
       required: true
       content:
         application/json:
-          schema: { $ref: ../components/subscriptions.yaml#/SubscriptionGroupRequest }
+          schema: { $ref: ../components/subscriptions.yaml#/SubscriptionGroupChangeRequest }
     responses:
-      '204': { description: Group renamed. }
+      '204': { description: Group changed. }
       '400': { $ref: ../components/common.yaml#/JsonError }
       '401': { $ref: ../components/common.yaml#/JsonError }
       '404': { $ref: ../components/common.yaml#/JsonError }
       '409': { $ref: ../components/common.yaml#/JsonError }
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Delete a subscription group
     responses:
@@ -130,6 +138,7 @@ SubscriptionGroupChannels:
       required: true
       schema: { type: string, format: uuid }
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Add subscribed channels to a group
     description: Accepts the original singular channelUrl request or up to 500 channelUrls. Batch additions are atomic, canonicalized and deduplicated. Request bodies are limited to 1 MiB.
@@ -148,6 +157,7 @@ SubscriptionGroupChannels:
       '413': { $ref: ../components/common.yaml#/JsonError }
       '404': { $ref: ../components/common.yaml#/JsonError }
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Remove subscribed channels from a group
     description: The url query parameter preserves the original singular contract. A JSON request body can remove one channel or up to 500 channelUrls atomically; absent batch memberships are ignored. Supplying both url and any non-empty request body returns 400. Request bodies are limited to 1 MiB.
@@ -172,6 +182,7 @@ SubscriptionGroupChannels:
       '404': { $ref: ../components/common.yaml#/JsonError }
 SubscriptionFeed:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Read a stable page from the current user's subscription feed snapshot
     parameters:

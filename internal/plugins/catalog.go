@@ -18,6 +18,7 @@ import (
 const (
 	CategoryService     = "service"
 	CategoryIntegration = "integration"
+	CategoryAccount     = "account"
 	indexTTL            = 10 * time.Minute
 	maxIndexBytes       = 4 << 20
 )

@@ -34,8 +34,7 @@ paths:
   /proxy: { $ref: ./openapi/paths/proxy.yaml#/Proxy }
   /media/{handle}: { $ref: ./openapi/paths/media.yaml#/ProviderMedia }
   /sabr/download/{videoId}: { $ref: ./openapi/paths/sabr-download.yaml#/SabrDownload }
-  /sabr/playback/{videoId}: { $ref: ./openapi/paths/sabr-playback.yaml#/SabrPlaybackCreate }
-  /sabr/playback/{sessionId}: { $ref: ./openapi/paths/sabr-playback.yaml#/SabrPlaybackRelease }
+  /sabr/playback/{id}: { $ref: ./openapi/paths/sabr-playback.yaml#/SabrPlayback }
   /sabr/playback/{sessionId}/position: { $ref: ./openapi/paths/sabr-playback.yaml#/SabrPlaybackPosition }
   /sabr/playback/{sessionId}/window: { $ref: ./openapi/paths/sabr-playback.yaml#/SabrPlaybackWindow }
   /sabr/playback/{sessionId}/prefetch: { $ref: ./openapi/paths/sabr-playback.yaml#/SabrPlaybackPrefetch }
@@ -49,6 +48,8 @@ paths:
   /channel/posts: { $ref: ./openapi/paths/channel.yaml#/ChannelPosts }
   /podcasts: { $ref: ./openapi/paths/podcasts.yaml#/Podcasts }
   /podcasts/episodes: { $ref: ./openapi/paths/podcasts.yaml#/PodcastEpisodes }
+  /dislikes: { $ref: ./openapi/paths/dislikes.yaml#/Dislikes }
+  /dislikes/{videoUrl}: { $ref: ./openapi/paths/dislikes.yaml#/Dislike }
   /favorites/status: { $ref: ./openapi/paths/favorites.yaml#/FavoriteStatus }
   /playlist: { $ref: ./openapi/paths/playlists.yaml#/Playlist }
   /saved-playlists: { $ref: ./openapi/paths/saved-playlists.yaml#/SavedPlaylists }
@@ -88,6 +89,7 @@ paths:
   /rss/feeds/{id}.xml: { $ref: ./openapi/paths/rss.yaml#/RssFeedDocument }
   /settings: { $ref: ./openapi/paths/access-control.yaml#/Settings }
   /progress/batch: { $ref: ./openapi/paths/progress.yaml#/ProgressBatch }
+  /hidden-videos: { $ref: ./openapi/paths/hidden-videos.yaml#/HiddenVideos }
   /videos/titles: { $ref: ./openapi/paths/video-titles.yaml#/VideoTitles }
   /presence/keys: { $ref: ./openapi/paths/presence.yaml#/PresenceKeys }
   /presence/keys/{id}: { $ref: ./openapi/paths/presence.yaml#/PresenceKeyRoute }
@@ -166,6 +168,8 @@ paths:
     $ref: ./openapi/paths/comments.yaml#/Replies
   /comments/voice:
     $ref: ./openapi/paths/comments.yaml#/Voice
+  /comments/translate:
+    $ref: ./openapi/paths/comments.yaml#/Translate
   /downloader/health:
     $ref: ./openapi/paths/downloader.yaml#/Health
   /downloader/health/deep:
@@ -237,6 +241,7 @@ components:
     SubscriptionGroupMembershipItem: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionGroupMembershipItem }
     SubscriptionGroupItem: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionGroupItem }
     SubscriptionGroupRequest: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionGroupRequest }
+    SubscriptionGroupChangeRequest: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionGroupChangeRequest }
     SubscriptionGroupMembershipRequest: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionGroupMembershipRequest }
     SubscriptionGroupMembershipBatchRequest: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionGroupMembershipBatchRequest }
     SubscriptionFeedResponse: { $ref: ./openapi/components/subscriptions.yaml#/SubscriptionFeedResponse }

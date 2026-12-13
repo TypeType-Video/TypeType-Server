@@ -458,11 +458,13 @@ func (s *Server) mediaListRoutes(rt *Router) {
 	}))
 	rt.Handle("POST", "/favorites/{videoUrl...}", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
 		m := mediaItem{URL: urlTail(r, "videoUrl"), At: time.Now().UnixMilli(), PublishedAt: -1}
-		if _, err := s.DB.Exec(r.Context(), `INSERT INTO favorites (user_id, video_url, favorited_at, `+mediaCols+`)
+		if _, err := s.DB.Exec(r.Context(), `WITH undisliked AS (DELETE FROM disliked_videos WHERE user_id = $1 AND video_url = $2)
+INSERT INTO favorites (user_id, video_url, favorited_at, `+mediaCols+`)
 VALUES ($1, $2, $3, '', '', 0, '', '', '', 0, -1) ON CONFLICT (user_id, video_url) DO UPDATE SET favorited_at = EXCLUDED.favorited_at`, user, m.URL, m.At); err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		go s.describeSaved(user, m.URL)
 		httpx.JSON(w, http.StatusCreated, m.favorite())
 	}))
 	rt.Handle("DELETE", "/favorites/{videoUrl...}", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {

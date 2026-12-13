@@ -1,11 +1,13 @@
-SabrPlaybackCreate:
+SabrPlayback:
   post:
+    security: [{}, { bearerAuth: [] }]
     tags: [playback]
     summary: Create a SABR session or transfer a matching prewarmed session
     parameters:
-      - name: videoId
+      - name: id
         in: path
         required: true
+        description: The YouTube video id.
         schema: { type: string }
       - name: videoItag
         in: query
@@ -44,8 +46,25 @@ SabrPlaybackCreate:
               $ref: ../components/sabr-playback.yaml#/SabrPlaybackCreateResponse
       '422':
         $ref: ../components/common.yaml#/JsonError
+  delete:
+    security: []
+    tags: [playback]
+    summary: Release a SABR playback session the client no longer plays
+    description: Frees the session and its registry slot at once instead of waiting for idle eviction. Releasing an unknown or already released session also returns 204.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The session id returned when the session was created.
+        schema: { type: string }
+    responses:
+      '204':
+        description: The session is released.
+      '400':
+        $ref: ../components/common.yaml#/JsonError
 SabrPlaybackPosition:
   post:
+    security: []
     tags: [playback]
     summary: Update the SABR playhead, active formats, ranges, and playback rate
     parameters:
@@ -69,6 +88,7 @@ SabrPlaybackPosition:
         $ref: ../components/common.yaml#/JsonError
 SabrPlaybackWindow:
   post:
+    security: []
     tags: [playback]
     summary: Update playback state and return the current playable SABR window
     parameters:
@@ -90,6 +110,7 @@ SabrPlaybackWindow:
         $ref: ../components/common.yaml#/JsonError
 SabrPlaybackPrefetch:
   post:
+    security: []
     tags: [playback]
     summary: Advance demand-driven SABR preparation for the current window
     parameters:
@@ -111,6 +132,7 @@ SabrPlaybackPrefetch:
         $ref: ../components/common.yaml#/JsonError
 SabrPlaybackSegments:
   post:
+    security: []
     tags: [playback]
     summary: Read the currently prepared SABR segment window without starting demand
     parameters:
@@ -129,18 +151,6 @@ SabrPlaybackSegments:
       '400':
         $ref: ../components/common.yaml#/JsonError
       '404':
-        $ref: ../components/common.yaml#/JsonError
-SabrPlaybackRelease:
-  delete:
-    tags: [playback]
-    summary: Release a SABR playback session the client no longer plays
-    description: Frees the session and its registry slot at once instead of waiting for idle eviction. Releasing an unknown or already released session also returns 204.
-    parameters:
-      - $ref: '#/components/parameters/SessionId'
-    responses:
-      '204':
-        description: The session is released.
-      '400':
         $ref: ../components/common.yaml#/JsonError
 components:
   parameters:

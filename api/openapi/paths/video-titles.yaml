@@ -1,5 +1,6 @@
 VideoTitles:
   get:
+    security: []
     tags: [content]
     summary: Titles of Bilibili and NicoNico videos named by their id
     description: >

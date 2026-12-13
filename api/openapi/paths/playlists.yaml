@@ -1,5 +1,6 @@
 Playlist:
   get:
+    security: []
     tags: [extraction]
     summary: Get public YouTube playlist videos
     parameters:

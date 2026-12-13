@@ -1,5 +1,6 @@
 AdminUsers:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List users for admin management
     parameters:
@@ -26,6 +27,7 @@ AdminUsers:
       '403': { description: Admin role required }
 AdminUserAccessMode:
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Update a user's family allow-list access mode
     parameters:

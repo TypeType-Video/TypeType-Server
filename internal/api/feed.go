@@ -353,7 +353,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 		f.refresh(user)
 		building = true
 	}
-	snap, offset := cur, page*limit
+	snap, start, skip := cur, 0, page*limit
 	if cursorRaw != "" {
 		var c feedCursor
 		b, err := base64.RawURLEncoding.DecodeString(cursorRaw)
@@ -370,33 +370,50 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 			httpx.Error(w, r, http.StatusConflict, "Subscription feed generation is no longer available", "subscription_feed_stale_generation")
 			return
 		}
-		offset = c.Offset
+		start, skip = c.Offset, 0
 	}
 	allowed, err := s.selectionChannels(r, user, group, ungrouped)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	var hidden map[string]bool
+	if allowed == nil {
+		if hidden, err = s.hiddenFromAll(r, user); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	blocked, err := s.blockedFilter(r, user)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	dismissed, err := s.hiddenVideos(r.Context(), user, hiddenFromSubscriptions)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	focus := s.focusFor(r.Context(), user)
 	canon := map[string]string{}
-	videos, more := feedPage(snap.videos, offset, limit, oldest, func(v *youtube.VideoItem) bool {
+	videos, following := feedPage(snap.videos, start, skip, limit, oldest, func(v *youtube.VideoItem) bool {
 		if hiddenFromFeed(st, v) {
 			return false
 		}
 		if allowed != nil && !anyIn(snap.sources[feedKey(*v)], allowed, canon) {
 			return false
 		}
+		if len(hidden) > 0 && allIn(snap.sources[feedKey(*v)], hidden, canon) {
+			return false
+		}
+		if len(dismissed) > 0 && dismissed[videoKey(v.URL)] > 0 {
+			return false
+		}
 		return !blocked(*v) && (focus == nil || focus.keepsFeedVideo(*v))
 	})
 	var next *string
-	if more {
-		end := offset + len(videos)
-		b, _ := json.Marshal(feedCursor{snap.generation, end, limit, st.HideSubscriptionLiveStreams, st.HideSubscriptionUpcomingStreams, st.HideMembersOnlyContent, selKey, oldest})
+	if following >= 0 {
+		b, _ := json.Marshal(feedCursor{snap.generation, following, limit, st.HideSubscriptionLiveStreams, st.HideSubscriptionUpcomingStreams, st.HideMembersOnlyContent, selKey, oldest})
 		n := base64.RawURLEncoding.EncodeToString(b)
 		next = &n
 	}
@@ -404,13 +421,14 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	httpx.JSON(w, http.StatusOK, map[string]any{"videos": videos, "nextpage": next, "generation": gen, "generatedAt": at, "refreshing": building})
 }
 
-// feedPage walks the feed in the asked order and stops one kept video past the page, which is enough to know a next
-// page exists: the filters run on the first page's worth of videos instead of the whole feed, and only the page is
-// copied out.
-func feedPage(all []youtube.VideoItem, offset, limit int, oldest bool, keep func(*youtube.VideoItem) bool) ([]youtube.VideoItem, bool) {
+// feedPage walks the feed in the asked order from start, passes over skip kept videos, and stops one kept video past
+// the page: its place is where the next page starts, or -1 when there is none. The filters run on the first page's
+// worth of videos instead of the whole feed, and only the page is copied out. A place in the feed, unlike a count of
+// kept videos, does not move when the user hides or blocks one between two pages.
+func feedPage(all []youtube.VideoItem, start, skip, limit int, oldest bool, keep func(*youtube.VideoItem) bool) ([]youtube.VideoItem, int) {
 	videos := []youtube.VideoItem{}
 	kept := 0
-	for k := range all {
+	for k := max(0, start); k < len(all); k++ {
 		i := k
 		if oldest {
 			i = len(all) - 1 - k
@@ -418,15 +436,15 @@ func feedPage(all []youtube.VideoItem, offset, limit int, oldest bool, keep func
 		if !keep(&all[i]) {
 			continue
 		}
-		if kept >= offset+limit {
-			return videos, true
+		if kept >= skip+limit {
+			return videos, k
 		}
-		if kept >= offset {
+		if kept >= skip {
 			videos = append(videos, all[i])
 		}
 		kept++
 	}
-	return videos, false
+	return videos, -1
 }
 
 // anyIn reports whether one of the source URLs is allowed. canon remembers each source's canonical form for the
@@ -444,6 +462,39 @@ func anyIn(urls []string, allowed map[string]bool, canon map[string]string) bool
 		}
 	}
 	return false
+}
+
+// allIn reports whether every source URL is in the set: a video a hidden channel shares with a shown one stays.
+func allIn(urls []string, set map[string]bool, canon map[string]string) bool {
+	for _, u := range urls {
+		c, ok := canon[u]
+		if !ok {
+			c = db.CanonicalChannelURL(u)
+			canon[u] = c
+		}
+		if !set[c] {
+			return false
+		}
+	}
+	return len(urls) > 0
+}
+
+// hiddenFromAll is the set of channels in a group its owner keeps out of the All feed; they still show in the group.
+func (s *Server) hiddenFromAll(r *http.Request, user string) (map[string]bool, error) {
+	rows, err := s.DB.Query(r.Context(), `SELECT m.channel_url FROM subscription_group_memberships m
+JOIN subscription_groups g ON g.id = m.group_id WHERE m.user_id = $1 AND g.user_id = $1 AND g.hidden_from_all`, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil {
+			out[db.CanonicalChannelURL(u)] = true
+		}
+	}
+	return out, rows.Err()
 }
 
 // selectionChannels is the set of channels a group (or the ungrouped selection) covers; nil means every channel.

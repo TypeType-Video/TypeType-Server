@@ -1,5 +1,6 @@
 Focus:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Read the focus mode of the current profile
     responses:
@@ -10,6 +11,7 @@ Focus:
             schema: { $ref: ../components/focus.yaml#/FocusSettingsItem }
       '401': { $ref: ../components/common.yaml#/JsonError }
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Turn the focus mode on, schedule its exit, or change it while off
     description: Settings only change while the mode is off. While it is on, enabled false schedules the exit one day later.
@@ -28,6 +30,7 @@ Focus:
       '401': { $ref: ../components/common.yaml#/JsonError }
 FocusStudyChannels:
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Subscribe to a channel if needed and add it to the profile's study group
     requestBody:
@@ -45,6 +48,7 @@ FocusStudyChannels:
       '401': { $ref: ../components/common.yaml#/JsonError }
       '409': { $ref: ../components/common.yaml#/JsonError }
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Remove a channel from the profile's study group
     parameters:

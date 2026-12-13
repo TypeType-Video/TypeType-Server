@@ -80,7 +80,7 @@ StreamResponse:
     isPostLive: { type: boolean }
     isLiveContent: { type: boolean }
     hasLiveManifest: { type: boolean }
-    hlsUrl: { type: string, description: HLS manifest URL, signed for server proxying when needed }
+    hlsUrl: { type: string, description: "HLS manifest URL, signed for server proxying when needed" }
     dashMpdUrl: { type: string, description: DASH manifest URL }
     isShortFormContent: { type: boolean }
     originalAudioTrackId: { type: string, nullable: true }

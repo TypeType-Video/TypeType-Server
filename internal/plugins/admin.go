@@ -126,6 +126,10 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	if err := m.st.remove(ctx, id); err != nil {
 		return err
 	}
+	if err := m.st.dropPluginAccounts(ctx, id); err != nil {
+		return err
+	}
+	m.links.dropPlugin(id)
 	m.loadIcons(ctx)
 	return nil
 }

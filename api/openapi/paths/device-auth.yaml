@@ -1,5 +1,6 @@
 DeviceStart:
   post:
+    security: []
     tags: [user-data]
     summary: Start a QR code sign-in for a device without a keyboard
     requestBody:
@@ -76,6 +77,7 @@ DeviceDeny:
 
 DeviceToken:
   post:
+    security: []
     tags: [user-data]
     summary: Ask whether the sign-in was approved and receive the session once
     requestBody:

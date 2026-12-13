@@ -36,6 +36,8 @@ type track struct {
 	live   map[int]*Segment
 	endSeq int
 	bytes  int64
+	// gapMs is the hole this track may have between two segments: a live can miss a frame or two there.
+	gapMs int64
 }
 
 func newTrack(f *Format) *track {
@@ -46,11 +48,19 @@ func newTrack(f *Format) *track {
 // two before the next one starts, and a client resuming at the first end must land on the next.
 const boundaryMs = 20
 
-// covering returns the finished segment that plays at ms, if cached.
+// covering returns the finished segment that plays at ms, if cached, or the one right after the hole ms falls in.
 func (t *track) covering(ms int64) *Segment {
 	var best *Segment
 	for _, s := range t.segs {
 		if s.done && s.StartMs <= ms+boundaryMs && ms < s.EndMs() && (best == nil || s.Seq > best.Seq) {
+			best = s
+		}
+	}
+	if best != nil || t.gapMs == 0 {
+		return best
+	}
+	for _, s := range t.segs {
+		if s.done && s.StartMs > ms && s.StartMs <= ms+t.gapMs && (best == nil || s.Seq < best.Seq) {
 			best = s
 		}
 	}
@@ -72,6 +82,20 @@ func (t *track) coveredFrom(ms int64) (end int64, first, last int) {
 		}
 		last, end = n.Seq, n.EndMs()
 	}
+}
+
+// bufferedRun is the run of finished segments the pump reports at ms: the one playing there, else the one ending
+// right at ms. Audio and video segments end at different times, so the pump may ask from where one track's
+// segment ends; leaving that segment out makes YouTube send it again instead of the next one, and so does a seek of a
+// live into the hole after it.
+func (t *track) bufferedRun(ms int64) (end int64, first, last int, ok bool) {
+	for _, at := range []int64{ms, ms - 1, ms - t.gapMs} {
+		if at >= 0 && t.covering(at) != nil {
+			end, first, last = t.coveredFrom(at)
+			return end, first, last, true
+		}
+	}
+	return ms, 0, 0, false
 }
 
 func (t *track) atEnd(ms int64) bool {
@@ -107,24 +131,32 @@ type Session struct {
 	info  *Info
 	gen   int64
 	// playerMs is where the client plays; demandMs a later point a window or segment request waits for.
-	playerMs     int64
-	demandMs     int64
-	seekPending  bool
-	tracks       [2]*track
-	changed      chan struct{}
-	failKind     string
-	failMsg      string
-	lastUsed     time.Time
-	born         time.Time
-	cancel       context.CancelFunc
-	abortRequest context.CancelFunc
-	wake         chan struct{}
-	bytes        int64
-	released     bool
-	readyOnce    bool
-	requests     atomic.Int64
-	firstRound   atomic.Pointer[RoundTiming]
-	protection   atomic.Int32
+	playerMs        int64
+	demandMs        int64
+	seekPending     bool
+	tracks          [2]*track
+	changed         chan struct{}
+	failKind        string
+	failMsg         string
+	lastUsed        time.Time
+	born            time.Time
+	cancel          context.CancelFunc
+	abortRequest    context.CancelFunc
+	wake            chan struct{}
+	bytes           int64
+	atEdge          bool
+	liveHead        int
+	liveHeadMs      int64
+	liveEndMs       int64
+	seekableStartMs int64
+	seekableEndMs   int64
+	liveHeadAt      time.Time
+	liveOver        bool
+	released        bool
+	readyOnce       bool
+	requests        atomic.Int64
+	firstRound      atomic.Pointer[RoundTiming]
+	protection      atomic.Int32
 }
 
 const (
@@ -211,7 +243,7 @@ func (s *Session) SeekTo(playerMs int64, audioOnly bool) int64 {
 	s.mu.Lock()
 	s.gen++
 	s.playerMs, s.demandMs, s.AudioOnly = max(0, playerMs), 0, audioOnly
-	s.seekPending = true
+	s.seekPending, s.atEdge = true, false
 	s.touch()
 	gen := s.gen
 	abort := s.abortRequest
@@ -376,6 +408,9 @@ func (s *Session) durationLocked() int64 {
 	}
 	if len(ends) == 2 {
 		return min(ends[0], ends[1])
+	}
+	if s.liveEndMs > 0 {
+		return s.liveEndMs
 	}
 	return max(s.Video.DurationMs.Int(), s.Audio.DurationMs.Int(), s.info.DurationMs, 0)
 }

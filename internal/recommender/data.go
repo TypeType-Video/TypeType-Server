@@ -40,6 +40,7 @@ type Dated struct {
 type DataSources struct {
 	Subscriptions        func(ctx context.Context, user string) ([]Dated, error)
 	BlockedOwn           func(ctx context.Context, user string) ([]Dated, error)
+	Disliked             func(ctx context.Context, user string) ([]Dated, error)
 	WatchHistoryDisabled func(ctx context.Context, user string) bool
 }
 
@@ -173,31 +174,26 @@ WHERE user_id = $1 AND `+cond+` ORDER BY watched_at DESC, id DESC LIMIT $2`, use
 	if err != nil {
 		return nil, err
 	}
-	var nfm []DataItem
-	var nfmOldest int64
-	count := 0
+	turnedDown, err := src.Disliked(ctx, user)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range notForMe {
 		if f.Kind != KindVideo {
 			continue
 		}
-		if count == 0 || f.CreatedAt < nfmOldest {
-			nfmOldest = f.CreatedAt
+		d := Dated{Ref: "feedback:" + f.ID, At: f.CreatedAt}
+		if f.VideoURL != nil {
+			d.Title = *f.VideoURL
 		}
-		count++
-		if len(nfm) < shownItems {
-			title := ""
-			if f.VideoURL != nil {
-				title = *f.VideoURL
-			}
-			nfm = append(nfm, DataItem{ID: "feedback:" + f.ID, Title: title, At: f.CreatedAt, Viewings: 1})
-		}
+		turnedDown = append(turnedDown, d)
 	}
 	return []DataCategory{
 		history, shorts,
 		category(CatFavorites, likeItems, likeCount, lo, nil),
 		dated(category, CatSubscriptions, "subscription:", subs),
 		dated(category, CatBlocked, "blocked:", blocked),
-		category(CatNotInterested, nfm, count, nfmOldest, nil),
+		dated(category, CatNotInterested, "", turnedDown),
 	}, nil
 }
 

@@ -90,10 +90,15 @@ func (p *recPools) trending(ctx context.Context, svc int) []youtube.VideoItem {
 
 func (p *recPools) profile(r *http.Request, user string) (*recommend.Profile, *signals, error) {
 	ctx := r.Context()
-	pr := &recommend.Profile{Seen: map[string]bool{}, Subscriptions: map[string]bool{}, Favorites: map[string]bool{}, WatchLater: map[string]bool{}}
+	pr := &recommend.Profile{Seen: map[string]bool{}, Subscriptions: map[string]bool{}, Favorites: map[string]bool{}, WatchLater: map[string]bool{},
+		Disliked: map[string]bool{}, ChannelTaste: map[string]int{}}
 	sig := &signals{}
 	rows, err := p.s.DB.Query(ctx, `SELECT 's', channel_url FROM subscriptions WHERE user_id = $1
-UNION ALL SELECT 'f', video_url FROM favorites WHERE user_id = $1
+UNION ALL (SELECT 'f', video_url FROM favorites WHERE user_id = $1 ORDER BY favorited_at DESC)
+UNION ALL SELECT 'liked channel', channel_url FROM favorites WHERE user_id = $1 AND channel_url <> ''
+UNION ALL SELECT 'd', video_url FROM disliked_videos WHERE user_id = $1
+UNION ALL SELECT 'disliked channel', max(channel_url) FROM history WHERE user_id = $1 AND channel_url <> ''
+AND url IN (SELECT video_url FROM disliked_videos WHERE user_id = $1) GROUP BY url
 UNION ALL SELECT 'w', url FROM watch_later WHERE user_id = $1
 UNION ALL (SELECT 'h', url FROM history WHERE user_id = $1 ORDER BY watched_at DESC LIMIT 240)`, user)
 	if err != nil {
@@ -111,6 +116,12 @@ UNION ALL (SELECT 'h', url FROM history WHERE user_id = $1 ORDER BY watched_at D
 		case "f":
 			pr.Favorites[v] = true
 			sig.favorites = append(sig.favorites, v)
+		case "liked channel":
+			pr.ChannelTaste[v]++
+		case "disliked channel":
+			pr.ChannelTaste[v]--
+		case "d":
+			pr.Disliked[v] = true
 		case "w":
 			pr.WatchLater[v] = true
 		case "h":

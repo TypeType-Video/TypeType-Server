@@ -1,5 +1,6 @@
 AdminRecommenderStatus:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: State of the optional recommender
     parameters:
@@ -14,6 +15,7 @@ AdminRecommenderStatus:
       '403': { description: Admin role required }
 AdminRecommenderFeedback:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: What users chose and said about the recommender
     responses:

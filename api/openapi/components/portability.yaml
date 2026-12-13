@@ -31,6 +31,7 @@ PortabilityIssue:
   required: [category, code, message, count]
   properties:
     category:
+      type: string
       allOf: [{ $ref: '#/PortabilityCategory' }]
       nullable: true
     code: { type: string }
@@ -68,6 +69,7 @@ PortabilityJobSnapshot:
     updatedAt: { type: integer, format: int64 }
     requestId: { type: string, nullable: true }
     preview:
+      type: object
       allOf: [{ $ref: '#/PortabilityPreview' }]
       nullable: true
     result:
@@ -75,6 +77,7 @@ PortabilityJobSnapshot:
       nullable: true
       additionalProperties: { type: integer, format: int64, minimum: 0 }
     progress:
+      type: object
       allOf: [{ $ref: '#/PortabilityJobProgress' }]
       nullable: true
     errorCode: { type: string, nullable: true }
@@ -87,7 +90,7 @@ PortabilityJobProgress:
     unit: { type: string, enum: [records, categories, bytes] }
     processed: { type: integer, format: int64, minimum: 0 }
     total: { type: integer, format: int64, minimum: 0, nullable: true }
-    category: { allOf: [{ $ref: '#/PortabilityCategory' }], nullable: true }
+    category: { type: string, allOf: [{ $ref: '#/PortabilityCategory' }], nullable: true }
     stage: { type: string, enum: [subscriptions, recentHistory, playlists, history, remaining], nullable: true }
     stageProcessed: { type: integer, format: int64, minimum: 0 }
     stageTotal: { type: integer, format: int64, minimum: 0, nullable: true }
@@ -100,6 +103,7 @@ PortabilityJobReport:
     state: { type: string, enum: [queued, analyzing, ready, applying, encoding, completed, failed, cancelled] }
     requestId: { type: string, nullable: true }
     preview:
+      type: object
       allOf: [{ $ref: '#/PortabilityPreview' }]
       nullable: true
     result:

@@ -1,5 +1,6 @@
 HomeRecommendations:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Home page
     description: >
@@ -22,6 +23,7 @@ HomeRecommendations:
       '401': { description: Missing or invalid token }
 RecommenderAlgorithms:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Algorithms the instance offers
     parameters:
@@ -37,6 +39,7 @@ RecommenderAlgorithms:
       '502': { description: Recommender unreachable }
 RecommenderSettings:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: The person's recommender settings
     responses:
@@ -48,6 +51,7 @@ RecommenderSettings:
       '401': { description: Missing or invalid token }
       '404': { description: Recommender not installed or switched off }
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Replace the person's recommender settings
     requestBody:
@@ -66,6 +70,7 @@ RecommenderSettings:
       '404': { description: Recommender not installed or switched off }
 RecommenderProfile:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: What the chosen algorithm concluded about the person
     parameters:
@@ -83,6 +88,7 @@ RecommenderProfile:
       '502': { description: Recommender unreachable }
 RecommenderFeedback:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: The opinions the person gave
     responses:
@@ -96,6 +102,7 @@ RecommenderFeedback:
       '401': { description: Missing or invalid token }
       '404': { description: Recommender not installed or switched off }
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Give an opinion on a page or say a video is not for you
     requestBody:
@@ -109,11 +116,12 @@ RecommenderFeedback:
         content:
           application/json:
             schema: { $ref: ../components/recommender.yaml#/RecommenderFeedbackItem }
-      '400': { description: Invalid body, kind or verdict }
+      '400': { description: "Invalid body, kind or verdict" }
       '401': { description: Missing or invalid token }
       '404': { description: Recommender not installed or switched off }
 RecommenderFeedbackEntry:
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Take an opinion back
     parameters:
@@ -121,9 +129,10 @@ RecommenderFeedbackEntry:
     responses:
       '204': { description: Deleted }
       '401': { description: Missing or invalid token }
-      '404': { description: Not found, or recommender not available }
+      '404': { description: "Not found, or recommender not available" }
 RecommenderData:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: The person's data by family, and what the algorithm may read of it
     responses:
@@ -138,6 +147,7 @@ RecommenderData:
       '404': { description: Recommender not installed or switched off }
 RecommenderLastHome:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: How the person's last home page was built
     responses:
@@ -147,4 +157,4 @@ RecommenderLastHome:
           application/json:
             schema: { $ref: ../components/recommender.yaml#/RecommenderPageTrace }
       '401': { description: Missing or invalid token }
-      '404': { description: No page built yet, or recommender not available }
+      '404': { description: "No page built yet, or recommender not available" }

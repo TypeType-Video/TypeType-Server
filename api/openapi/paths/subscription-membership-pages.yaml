@@ -1,5 +1,6 @@
 Page:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Read a bounded page of subscriptions with group memberships
     description: |
@@ -42,6 +43,7 @@ Page:
       '404': { $ref: ../components/common.yaml#/JsonError }
 Lookup:
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Refresh memberships for explicitly selected subscriptions
     description: |

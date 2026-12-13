@@ -1,5 +1,6 @@
 YoutubeSabrStreams:
   get:
+    security: []
     tags: [extraction]
     summary: Resolve YouTube playback metadata with HLS for live streams and SABR for VOD
     parameters:
@@ -64,6 +65,7 @@ YoutubeSabrStreams:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 YoutubeLiveHls:
   get:
+    security: []
     tags: [extraction]
     summary: Resolve a known YouTube live stream directly to HLS
     parameters:
@@ -124,6 +126,7 @@ YoutubeLiveHls:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 YoutubeSabrBootstrap:
   get:
+    security: [{}, { bearerAuth: [] }]
     tags: [extraction]
     summary: Resolve early playback metadata with HLS for live streams and SABR formats for VOD
     parameters:
@@ -188,6 +191,7 @@ YoutubeSabrBootstrap:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 NicoNicoStreams:
   get:
+    security: []
     tags: [extraction]
     summary: Extract NicoNico stream metadata
     parameters:
@@ -218,6 +222,7 @@ NicoNicoStreams:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 BiliBiliStreams:
   get:
+    security: []
     tags: [extraction]
     summary: Extract BiliBili stream metadata
     parameters:
@@ -248,6 +253,7 @@ BiliBiliStreams:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 AudioOnly:
   get:
+    security: [{}, { bearerAuth: [] }]
     tags: [extraction]
     summary: Resolve a progressive audio-only media source
     parameters:
@@ -283,6 +289,7 @@ AudioOnly:
         $ref: ../components/common.yaml#/JsonError
 AudioOnlySource:
   get:
+    security: []
     tags: [extraction]
     summary: Stream a signed audio-only media source
     parameters:

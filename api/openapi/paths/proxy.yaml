@@ -1,5 +1,6 @@
 Proxy:
   get:
+    security: []
     tags: [extraction]
     summary: Retrieve proxied media
     description: >-

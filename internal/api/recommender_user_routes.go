@@ -196,6 +196,14 @@ func (s *Server) recDataSources() recommender.DataSources {
 			}
 			return out, rows.Err()
 		},
+		Disliked: func(ctx context.Context, user string) ([]recommender.Dated, error) {
+			items, err := s.dislikes(ctx, user)
+			out := make([]recommender.Dated, 0, len(items))
+			for _, it := range items {
+				out = append(out, recommender.Dated{Ref: "disliked:" + it.VideoURL, Title: it.VideoURL, At: it.DislikedAt})
+			}
+			return out, err
+		},
 		BlockedOwn: func(ctx context.Context, user string) ([]recommender.Dated, error) {
 			var out []recommender.Dated
 			for _, kind := range []string{"channels", "videos"} {

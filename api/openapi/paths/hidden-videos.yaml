@@ -1,0 +1,35 @@
+HiddenVideos:
+  put:
+    tags: [user-data]
+    summary: Hide a video from one row, or show it again
+    description: >-
+      `continue` takes the video out of Continue watching until it is played again, `subscriptions` out of the
+      subscription feed. The history, the saved position and the recommender are left alone.
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [url, place, hidden]
+            properties:
+              url: { type: string, minLength: 1 }
+              place: { type: string, enum: [continue, subscriptions] }
+              hidden: { type: boolean }
+    responses:
+      '204':
+        description: Saved.
+      '400':
+        description: Invalid request body.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/ErrorResponse
+      '401':
+        description: Authentication required.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/ErrorResponse

@@ -82,6 +82,8 @@ type ttFilterItem struct {
 	UploaderName *string `json:"uploaderName"`
 	BlockedAt    int64   `json:"blockedAt"`
 	AllowedAt    int64   `json:"allowedAt"`
+	Place        string  `json:"place"`
+	HiddenAt     int64   `json:"hiddenAt"`
 }
 
 func str(p *string) string {
@@ -230,6 +232,16 @@ func (a typeTypeAdapter) Decode(in *Input, sink Sink) error {
 					return write(&Record{Type: TypeFavorite, Video: v.video(v.VideoURL), FavoritedAt: v.FavoritedAt})
 				})
 			}
+		case "dislikes":
+			err = mark(Favorites)
+			if err == nil {
+				err = eachElement(d, func(v struct {
+					VideoURL   string `json:"videoUrl"`
+					DislikedAt int64  `json:"dislikedAt"`
+				}) error {
+					return write(&Record{Type: TypeDislike, VideoURL: v.VideoURL, CreatedAt: v.DislikedAt})
+				})
+			}
 		case "progress":
 			err = mark(Progress)
 			if err == nil {
@@ -292,7 +304,7 @@ func (a typeTypeAdapter) Decode(in *Input, sink Sink) error {
 			if err == nil && d.Decode(&cf) != nil {
 				err = invalid("Invalid TypeType backup section")
 			}
-			for _, k := range []string{"blockedChannels", "blockedVideos", "blockedKeywords", "allowedChannels", "allowedPlaylists"} {
+			for _, k := range []string{"blockedChannels", "blockedVideos", "blockedKeywords", "allowedChannels", "allowedPlaylists", "hiddenVideos"} {
 				for _, it := range cf[k] {
 					if err != nil {
 						break
@@ -303,6 +315,9 @@ func (a typeTypeAdapter) Decode(in *Input, sink Sink) error {
 						r.Kind = "blockedChannel"
 					case "blockedVideos":
 						r.Kind = "blockedVideo"
+					case "hiddenVideos":
+						r.Kind, r.CreatedAt = "hiddenVideo", it.HiddenAt
+						r.Metadata, _ = json.Marshal(map[string]string{"place": it.Place})
 					case "blockedKeywords":
 						r.Kind, r.Value, r.Label, r.ImageURL = "blockedKeyword", it.Keyword, "", ""
 					case "allowedChannels":
@@ -539,6 +554,15 @@ func (typeTypeAdapter) Encode(src Source, w io.Writer, cats []Category) error {
 			return true
 		})
 	}
+	if err == nil && want[Favorites] {
+		err = array(&first, "dislikes", Favorites, func(r *Record) bool {
+			if r.Type != TypeDislike {
+				return false
+			}
+			j.fields("videoUrl", r.VideoURL, "dislikedAt", r.CreatedAt)
+			return true
+		})
+	}
 	if err == nil && want[Progress] {
 		err = array(&first, "progress", Progress, func(r *Record) bool {
 			if r.Type != TypeProgress {
@@ -594,7 +618,8 @@ func (typeTypeAdapter) Encode(src Source, w io.Writer, cats []Category) error {
 		j.raw("{")
 		inner := true
 		for _, kv := range [][2]string{{"blockedChannels", "blockedChannel"}, {"blockedVideos", "blockedVideo"}, {"blockedKeywords", "blockedKeyword"},
-			{"allowedChannels", "allowedChannel"}, {"allowedPlaylists", "allowedPlaylist"}} {
+			{"allowedChannels", "allowedChannel"}, {"allowedPlaylists", "allowedPlaylist"},
+			{"hiddenVideos", "hiddenVideo"}} {
 			kind := kv[1]
 			err = array(&inner, kv[0], ContentFilters, func(r *Record) bool {
 				if r.Type != TypeContentFilter || r.Kind != kind {
@@ -611,6 +636,12 @@ func (typeTypeAdapter) Encode(src Source, w io.Writer, cats []Category) error {
 					}
 					json.Unmarshal(r.Metadata, &m)
 					j.fields(key, r.Value, "title", r.Label, "thumbnailUrl", r.ImageURL, "uploaderName", m.UploaderName, "allowedAt", r.CreatedAt)
+				case "hiddenVideo":
+					var m struct {
+						Place string `json:"place"`
+					}
+					json.Unmarshal(r.Metadata, &m)
+					j.fields(key, r.Value, "place", m.Place, "hiddenAt", r.CreatedAt)
 				case "allowedChannel":
 					j.fields(key, r.Value, "name", r.Label, "thumbnailUrl", r.ImageURL, "allowedAt", r.CreatedAt)
 				default:

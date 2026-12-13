@@ -168,25 +168,7 @@ func (s *Server) pollPushUser(ctx context.Context, user string) error {
 		return nil
 	}
 	now := time.Now().UnixMilli()
-	var devices []pushTarget
-	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		if err := removeExpiredDevices(ctx, tx, user, now); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, "SELECT id, device_id, endpoint, p256dh, auth_secret FROM push_devices WHERE user_id = $1 AND p256dh IS NOT NULL AND auth_secret IS NOT NULL", user)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var d pushTarget
-			if err := rows.Scan(&d.id, &d.deviceID, &d.endpoint, &d.p256dh, &d.auth); err != nil {
-				return err
-			}
-			devices = append(devices, d)
-		}
-		return rows.Err()
-	})
+	devices, err := s.pushDevices(ctx, user, now)
 	if err != nil || len(devices) == 0 {
 		return err
 	}
@@ -268,6 +250,31 @@ channel_name, channel_avatar_url, published_at, created_at) VALUES ($1, 'subscri
 		s.deliverPush(ctx, user, w)
 	}
 	return nil
+}
+
+// pushDevices drops the user's expired registrations and returns the ones that can receive an encrypted message.
+func (s *Server) pushDevices(ctx context.Context, user string, now int64) ([]pushTarget, error) {
+	var devices []pushTarget
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		devices = nil
+		if err := removeExpiredDevices(ctx, tx, user, now); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT id, device_id, endpoint, p256dh, auth_secret FROM push_devices WHERE user_id = $1 AND p256dh IS NOT NULL AND auth_secret IS NOT NULL", user)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d pushTarget
+			if err := rows.Scan(&d.id, &d.deviceID, &d.endpoint, &d.p256dh, &d.auth); err != nil {
+				return err
+			}
+			devices = append(devices, d)
+		}
+		return rows.Err()
+	})
+	return devices, err
 }
 
 func encodePushPayload(p pushPayload) []byte {

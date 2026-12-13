@@ -62,6 +62,9 @@ func durationSeconds(s string) int64 {
 
 func setDates(it *VideoItem, text string, now time.Time) {
 	it.UploadDate, it.Uploaded = text, -1
+	if streamedDate(text) {
+		it.IsLiveContent = true
+	}
 	if t, ok := TimeAgo(text, now); ok {
 		it.Uploaded = t.UnixMilli()
 	} else if t, ok := ParseDate(text); ok {
@@ -71,6 +74,12 @@ func setDates(it *VideoItem, text string, now time.Time) {
 		v := it.Uploaded
 		it.PublishedAt = &v
 	}
+}
+
+// streamedDate is the date of a past live: "Streamed 4 days ago", "Kusakazwe ezinsukwini ezingu-4 ezedlule." in the
+// Zulu the metadata requests get. A card says nothing else about having been a live.
+func streamedDate(s string) bool {
+	return strings.HasPrefix(s, "Streamed ") || strings.HasPrefix(s, "Kusakazwe ")
 }
 
 func isViewText(s string) bool {

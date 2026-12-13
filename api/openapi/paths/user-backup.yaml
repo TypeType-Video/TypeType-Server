@@ -1,5 +1,6 @@
 TypeTypeBackup:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Export selected TypeType user data
     parameters:
@@ -20,6 +21,7 @@ TypeTypeBackup:
       '401': { description: Missing or invalid token }
 TypeTypeRestore:
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Restore categories from a TypeType backup
     description: Each category present in the backup replaces that category for the current user.
@@ -42,6 +44,7 @@ TypeTypeRestore:
       '401': { description: Missing or invalid token }
 BlockedKeywords:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List blocked title keywords
     responses:
@@ -54,6 +57,7 @@ BlockedKeywords:
               items: { $ref: ../components/user-backup.yaml#/BlockedKeywordItem }
       '401': { description: Missing or invalid token }
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Block a title keyword
     requestBody:
@@ -71,6 +75,7 @@ BlockedKeywords:
       '401': { description: Missing or invalid token }
 BlockedKeyword:
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Delete a blocked title keyword
     parameters:

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"typetype.dev/server/internal/sabr"
+	"typetype.dev/server/internal/youtube"
 )
 
 func TestSabrStreamsCarryTheFormatSize(t *testing.T) {
@@ -20,5 +21,16 @@ func TestSabrStreamsCarryTheFormatSize(t *testing.T) {
 	}
 	if len(as) != 1 || as[0].ContentLength != 7512345 {
 		t.Fatalf("audio streams %+v", as)
+	}
+}
+
+func TestAnEndedLiveStillProcessingIsAPostLiveStream(t *testing.T) {
+	wt := &youtube.Watch{LiveContent: true}
+	resp := buildStream("v", "", wt, &sabr.Info{PostLive: true})
+	if !resp.IsPostLive || resp.IsLive || !resp.IsLiveContent {
+		t.Fatalf("post live %v, live %v, live content %v", resp.IsPostLive, resp.IsLive, resp.IsLiveContent)
+	}
+	if resp = buildStream("v", "", &youtube.Watch{}, &sabr.Info{}); resp.IsPostLive {
+		t.Fatal("a plain video is post live")
 	}
 }

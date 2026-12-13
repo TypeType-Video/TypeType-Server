@@ -1,5 +1,6 @@
 FavoriteStatus:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Check whether a video is in the current user's favorites
     parameters:

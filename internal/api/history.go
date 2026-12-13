@@ -24,6 +24,8 @@ type historyItem struct {
 	Duration      int64  `json:"duration"`
 	Progress      int64  `json:"progress"`
 	WatchedAt     int64  `json:"watchedAt"`
+	// HiddenFromContinue keeps the entry out of Continue watching only: it stays in the history.
+	HiddenFromContinue bool `json:"hiddenFromContinue"`
 }
 
 func (s *Server) historyRoutes(rt *Router) {
@@ -174,6 +176,10 @@ LEFT JOIN progress p ON p.user_id = h.user_id AND p.video_url = h.url ORDER BY h
 	}
 	rows.Close()
 	s.fillAvatars(ctx, user, items)
+	if err := s.markContinueHidden(ctx, user, items); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
 	httpx.JSON(w, http.StatusOK, items)
 }

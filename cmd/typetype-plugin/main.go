@@ -25,6 +25,10 @@ const usage = `usage:
   typetype-plugin run [flags] plugin.wasm comments <url> [page]
   typetype-plugin run [flags] plugin.wasm trending [page]
   typetype-plugin run [flags] plugin.wasm resolve <url>
+  typetype-plugin run [flags] plugin.wasm playback <playing|paused|stopped> [video url] [title]
+  typetype-plugin session [flags] plugin.wasm <playing|paused|stopped> [video url] [title]
+
+TYPETYPE_PLUGIN_CACHE names a directory that keeps compiled modules between runs.
 
 flags:
 `
@@ -49,7 +53,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage); fs.PrintDefaults() }
 	settingsPath := fs.String("settings", "", "JSON file with the plugin settings, as an admin would set them")
-	verbose := fs.Bool("v", false, "print the plugin logs")
+	verbose := fs.Bool("v", false, "print the plugin logs; logs of calls made for an account are never printed")
+	accountPath := fs.String("account", "", `JSON file with {"settings": {...}, "secrets": {...}}, as a user would fill them in`)
+	gateway := fs.String("gateway", "", "session: host=127.0.0.1:port sends the sockets of an approved host to a local plain WebSocket server")
+	wait := fs.Duration("wait", 30*time.Second, "session: how long to keep the session open for sockets and timers")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -72,7 +79,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	ctx := context.Background()
-	rt := plugins.NewRuntime(plugins.Limits{}, &plugins.MemoryKV{}, log, "", "")
+	if args[0] == "session" {
+		acct, err := readAccount(*accountPath)
+		if err != nil {
+			return err
+		}
+		return session(ctx, wasm, settings, acct, *gateway, *wait, rest[1:], log, stdout)
+	}
+	rt := plugins.NewRuntime(plugins.Limits{}, &plugins.MemoryKV{}, log, "", os.Getenv("TYPETYPE_PLUGIN_CACHE"))
 	started := time.Now()
 	p, err := plugins.Open(ctx, rt, wasm, settings)
 	if err != nil {
@@ -90,7 +104,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "%d manifest tests passed\n", len(p.Manifest().Tests))
 		return nil
 	case "run":
-		return call(ctx, p, rest[1:], stdout, stderr)
+		acct, err := readAccount(*accountPath)
+		if err != nil {
+			return err
+		}
+		return call(ctx, p, acct, rest[1:], stdout, stderr)
 	}
 	fs.Usage()
 	return fmt.Errorf("unknown command %q", args[0])
@@ -111,7 +129,24 @@ func readSettings(path string) (map[string]any, error) {
 	return out, nil
 }
 
-func call(ctx context.Context, p *plugins.Plugin, args []string, stdout, stderr io.Writer) error {
+// readAccount reads the test account; the plugin knows it by a fixed id, as it would know a user by an opaque one.
+func readAccount(path string) (plugins.AccountRef, error) {
+	acct := plugins.AccountRef{ID: "test-account", Settings: map[string]string{}, Secrets: map[string]string{}}
+	if path == "" {
+		return acct, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return acct, err
+	}
+	if err := json.Unmarshal(b, &acct); err != nil {
+		return acct, fmt.Errorf("account: %w", err)
+	}
+	acct.ID = "test-account"
+	return acct, nil
+}
+
+func call(ctx context.Context, p *plugins.Plugin, acct plugins.AccountRef, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("missing function")
 	}
@@ -137,6 +172,12 @@ func call(ctx context.Context, p *plugins.Plugin, args []string, stdout, stderr 
 		out, perr = p.Trending(ctx, arg(1))
 	case "resolve":
 		out = map[string]string{"kind": p.Resolve(ctx, arg(1))}
+	case plugins.FnPlayback:
+		ev, err := playbackEvent(args[1:])
+		if err != nil {
+			return err
+		}
+		out, perr = p.PlaybackOnce(ctx, acct, ev)
 	default:
 		return fmt.Errorf("unknown function %q", args[0])
 	}

@@ -140,6 +140,10 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 			rows = append(rows, row)
 		}
 	}
+	if rows, err = s.withoutContinueHidden(r.Context(), user, rows); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "debug": nil,
 		"algorithm": page.Algorithm, "rows": rows, "preparing": nil})
 }

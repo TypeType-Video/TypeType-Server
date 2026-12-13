@@ -75,27 +75,9 @@ func (c *Client) Playlist(ctx context.Context, raw, page string) (PublicPlaylist
 		out.Playlist.UploaderName = Text(h["ownerText"])
 		out.Playlist.StreamCount = Digits(Text(h["numVideosText"]))
 	}
-	var items []any
-	for _, t := range List(res, "contents", "twoColumnBrowseResultsRenderer", "tabs") {
-		for _, sec := range List(t, "tabRenderer", "content", "sectionListRenderer", "contents") {
-			for _, it := range List(sec, "itemSectionRenderer", "contents") {
-				if Obj(it, "lockupViewModel") != nil {
-					items = append(items, it)
-					continue
-				}
-				items = append(items, List(it, "playlistVideoListRenderer", "contents")...)
-			}
-			if t := Str(sec, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
-				items = append(items, sec)
-			}
-		}
-	}
-	for _, a := range List(res, "onResponseReceivedActions") {
-		items = append(items, List(a, "appendContinuationItemsAction", "continuationItems")...)
-	}
 	now := time.Now()
-	for _, it := range items {
-		if t := Str(it, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
+	for _, it := range playlistItems(res) {
+		if t := continuationToken(it); t != "" {
 			out.NextPage = encodePage(t)
 			continue
 		}
@@ -132,4 +114,36 @@ func (c *Client) Playlist(ctx context.Context, raw, page string) (PublicPlaylist
 		out.Playlist.ThumbnailURL = out.Videos[0].ThumbnailURL
 	}
 	return out, nil
+}
+
+func playlistItems(res map[string]any) []any {
+	var items []any
+	for _, t := range List(res, "contents", "twoColumnBrowseResultsRenderer", "tabs") {
+		for _, sec := range List(t, "tabRenderer", "content", "sectionListRenderer", "contents") {
+			for _, it := range List(sec, "itemSectionRenderer", "contents") {
+				if Obj(it, "lockupViewModel") != nil || Obj(it, "continuationItemViewModel") != nil {
+					items = append(items, it)
+					continue
+				}
+				items = append(items, List(it, "playlistVideoListRenderer", "contents")...)
+			}
+			if t := Str(sec, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
+				items = append(items, sec)
+			}
+		}
+	}
+	for _, a := range List(res, "onResponseReceivedActions") {
+		items = append(items, List(a, "appendContinuationItemsAction", "continuationItems")...)
+	}
+	return items
+}
+
+// continuationToken reads the "load more" item at the end of a page of videos. Playlist pages moved from
+// continuationItemRenderer to continuationItemViewModel; the view model a section list also carries after the videos
+// is not the next page and is never collected.
+func continuationToken(it any) string {
+	if t := Str(it, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
+		return t
+	}
+	return Str(it, "continuationItemViewModel", "continuationCommand", "innertubeCommand", "continuationCommand", "token")
 }

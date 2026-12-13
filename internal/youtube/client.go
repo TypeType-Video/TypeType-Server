@@ -48,6 +48,9 @@ type Client struct {
 	// after the page skip a second /next.
 	commentTokens sync.Map
 	refused       atomic.Pointer[func()]
+	// fallback is the second exit of /next, nextHeld when the egress gets its next chance at it, in Unix ms.
+	fallback *http.Client
+	nextHeld atomic.Int64
 }
 
 // OnRefused is OkHttpDownloader.onProviderRefusal: told of every 429 YouTube answers.
@@ -83,7 +86,9 @@ func (c *Client) knownComments(videoID string) string {
 	return t.token
 }
 
-func NewClient(proxy string) *Client {
+func NewClient(proxy string) *Client { return &Client{http: newHTTP(proxy)} }
+
+func newHTTP(proxy string) *http.Client {
 	tr := &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:   true,
@@ -97,7 +102,7 @@ func NewClient(proxy string) *Client {
 		}
 	}
 	tr.DisableCompression = true
-	return &Client{http: &http.Client{Transport: inflating{tr}, Timeout: 20 * time.Second}}
+	return &http.Client{Transport: inflating{tr}, Timeout: 20 * time.Second}
 }
 
 // NewClientWithHTTP is a client that sends every YouTube call through hc, for tests that stand a fake YouTube in.
@@ -220,9 +225,25 @@ func (c *Client) call(ctx context.Context, ci ClientInfo, endpoint string, body 
 	return decodePruned(res.Body, skip)
 }
 
-// send posts once more after a transport error: a single refused handshake would otherwise fail the page, and the
-// public cache then keeps refusing it for 30 seconds. Every endpoint sent through call only reads.
+// send posts through the egress, and a /next it refuses through the fallback exit when there is one.
 func (c *Client) send(ctx context.Context, ci ClientInfo, endpoint string, b []byte, visitor string) (*http.Response, error) {
+	exits := c.exits(endpoint)
+	for _, hc := range exits[:len(exits)-1] {
+		res, err := post(ctx, hc, ci, endpoint, b, visitor)
+		if ctx.Err() != nil || err == nil && res.StatusCode != http.StatusForbidden {
+			return res, err
+		}
+		if err == nil {
+			res.Body.Close()
+			c.refusedBy(hc)
+		}
+	}
+	return post(ctx, exits[len(exits)-1], ci, endpoint, b, visitor)
+}
+
+// post tries once more after a transport error: a single refused handshake would otherwise fail the page, and the
+// public cache then keeps refusing it for 30 seconds. Every endpoint sent through call only reads.
+func post(ctx context.Context, hc *http.Client, ci ClientInfo, endpoint string, b []byte, visitor string) (*http.Response, error) {
 	var err error
 	for range 2 {
 		req, _ := http.NewRequestWithContext(ctx, "POST", "https://www.youtube.com/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(b))
@@ -234,7 +255,7 @@ func (c *Client) send(ctx context.Context, ci ClientInfo, endpoint string, b []b
 			req.Header.Set("X-Goog-Visitor-Id", visitor)
 		}
 		var res *http.Response
-		if res, err = c.http.Do(req); err == nil || ctx.Err() != nil {
+		if res, err = hc.Do(req); err == nil || ctx.Err() != nil {
 			return res, err
 		}
 	}
@@ -253,5 +274,6 @@ func (c *Client) Reset() int {
 		return true
 	})
 	c.http.CloseIdleConnections()
+	c.nextHeld.Store(0)
 	return n
 }

@@ -24,6 +24,11 @@ func TestReferenceListsEveryTypeAndField(t *testing.T) {
 		"| Memory per instance | 64 MiB |",
 		"| Store lifetime | 1 h by default, 24 h at most |",
 		"| Time per call | 10 s |",
+		"| `playback` | playback | [PlaybackRequest](#playbackrequest) | ignored |",
+		"| `tt_socket_open` | [SocketOpen](#socketopen) | [HostResult](#hostresult) |",
+		"| `speed` | number | optional |",
+		"| Account setting types | `string`, `bool`, `secret` |",
+		"| Sockets per user | 2 |",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("reference lacks %q", want)

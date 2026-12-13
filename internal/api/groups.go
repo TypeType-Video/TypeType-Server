@@ -15,34 +15,43 @@ import (
 const maxMembershipChannels = 500
 
 type groupItem struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	ChannelCount int    `json:"channelCount"`
-	CreatedAt    int64  `json:"createdAt"`
-	UpdatedAt    int64  `json:"updatedAt"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ChannelCount  int    `json:"channelCount"`
+	HiddenFromAll bool   `json:"hiddenFromAll"`
+	CreatedAt     int64  `json:"createdAt"`
+	UpdatedAt     int64  `json:"updatedAt"`
 }
 
 func groupNotFound(w http.ResponseWriter, r *http.Request) {
 	httpx.Error(w, r, http.StatusNotFound, "Subscription group not found", "subscription_group_not_found")
 }
 
-func groupName(w http.ResponseWriter, r *http.Request) (string, bool) {
-	var req struct {
-		Name *string `json:"name"`
-	}
+type groupChange struct {
+	Name          *string `json:"name"`
+	HiddenFromAll *bool   `json:"hiddenFromAll"`
+}
+
+// groupBody reads a group's name and whether it stays out of the All feed. A new group needs a name; a change needs
+// at least one of the two.
+func groupBody(w http.ResponseWriter, r *http.Request, nameRequired bool) (groupChange, bool) {
+	var req groupChange
 	if !decodeOr(w, r, &req, "Invalid request body") {
-		return "", false
+		return req, false
 	}
-	if req.Name == nil {
+	if req.Name == nil && (nameRequired || req.HiddenFromAll == nil) {
 		plain(w, r, http.StatusBadRequest, "Invalid request body")
-		return "", false
+		return req, false
 	}
-	n := strings.TrimSpace(*req.Name)
-	if l := auth.JavaLength(n); l < 1 || l > 100 {
-		httpx.Error(w, r, http.StatusBadRequest, "Group name must contain 1 to 100 characters", "subscription_group_invalid_name")
-		return "", false
+	if req.Name != nil {
+		n := strings.TrimSpace(*req.Name)
+		if l := auth.JavaLength(n); l < 1 || l > 100 {
+			httpx.Error(w, r, http.StatusBadRequest, "Group name must contain 1 to 100 characters", "subscription_group_invalid_name")
+			return req, false
+		}
+		req.Name = &n
 	}
-	return n, true
+	return req, true
 }
 
 // membershipChannels reads {"channelUrl": ...} or {"channelUrls": [...]}, never both.
@@ -72,7 +81,7 @@ func (s *Server) groupExists(r *http.Request, user, id string) bool {
 
 func (s *Server) groupRoutes(rt *Router) {
 	rt.Handle("GET", "/subscriptions/groups", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
-		rows, err := s.DB.Query(r.Context(), `SELECT g.id, g.name, g.created_at, g.updated_at,
+		rows, err := s.DB.Query(r.Context(), `SELECT g.id, g.name, g.hidden_from_all, g.created_at, g.updated_at,
 (SELECT count(*) FROM subscription_group_memberships m WHERE m.group_id = g.id AND m.user_id = $1)
 FROM subscription_groups g WHERE g.user_id = $1 ORDER BY lower(g.name), g.created_at`, user)
 		if err != nil {
@@ -83,21 +92,22 @@ FROM subscription_groups g WHERE g.user_id = $1 ORDER BY lower(g.name), g.create
 		out := []groupItem{}
 		for rows.Next() {
 			var g groupItem
-			if rows.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.UpdatedAt, &g.ChannelCount) == nil {
+			if rows.Scan(&g.ID, &g.Name, &g.HiddenFromAll, &g.CreatedAt, &g.UpdatedAt, &g.ChannelCount) == nil {
 				out = append(out, g)
 			}
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	}))
 	rt.Handle("POST", "/subscriptions/groups", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
-		name, ok := groupName(w, r)
+		req, ok := groupBody(w, r, true)
 		if !ok {
 			return
 		}
+		name, hidden := *req.Name, req.HiddenFromAll != nil && *req.HiddenFromAll
 		now := time.Now().UnixMilli()
-		g := groupItem{ID: auth.UUID(), Name: name, CreatedAt: now, UpdatedAt: now}
-		tag, err := s.DB.Exec(r.Context(), `INSERT INTO subscription_groups (id, user_id, name, normalized_name, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT DO NOTHING`, g.ID, user, name, strings.ToLower(name), now)
+		g := groupItem{ID: auth.UUID(), Name: name, HiddenFromAll: hidden, CreatedAt: now, UpdatedAt: now}
+		tag, err := s.DB.Exec(r.Context(), `INSERT INTO subscription_groups (id, user_id, name, normalized_name, hidden_from_all, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6) ON CONFLICT DO NOTHING`, g.ID, user, name, strings.ToLower(name), hidden, now)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -109,7 +119,7 @@ VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT DO NOTHING`, g.ID, user, name, strin
 		httpx.JSON(w, http.StatusCreated, g)
 	}))
 	rt.Handle("PUT", "/subscriptions/groups/{groupId}", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
-		name, ok := groupName(w, r)
+		req, ok := groupBody(w, r, false)
 		if !ok {
 			return
 		}
@@ -118,17 +128,28 @@ VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT DO NOTHING`, g.ID, user, name, strin
 			groupNotFound(w, r)
 			return
 		}
-		var dup bool
-		s.DB.QueryRow(r.Context(), "SELECT EXISTS (SELECT 1 FROM subscription_groups WHERE user_id = $1 AND normalized_name = $2 AND id <> $3)",
-			user, strings.ToLower(name), id).Scan(&dup)
-		if dup {
-			httpx.Error(w, r, http.StatusConflict, "A subscription group with this name already exists", "subscription_group_name_conflict")
-			return
+		now := time.Now().UnixMilli()
+		if req.Name != nil {
+			name := *req.Name
+			var dup bool
+			s.DB.QueryRow(r.Context(), "SELECT EXISTS (SELECT 1 FROM subscription_groups WHERE user_id = $1 AND normalized_name = $2 AND id <> $3)",
+				user, strings.ToLower(name), id).Scan(&dup)
+			if dup {
+				httpx.Error(w, r, http.StatusConflict, "A subscription group with this name already exists", "subscription_group_name_conflict")
+				return
+			}
+			if _, err := s.DB.Exec(r.Context(), "UPDATE subscription_groups SET name = $3, normalized_name = $4, updated_at = $5 WHERE user_id = $1 AND id = $2",
+				user, id, name, strings.ToLower(name), now); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
-		if _, err := s.DB.Exec(r.Context(), "UPDATE subscription_groups SET name = $3, normalized_name = $4, updated_at = $5 WHERE user_id = $1 AND id = $2",
-			user, id, name, strings.ToLower(name), time.Now().UnixMilli()); err != nil {
-			s.fail(w, r, err)
-			return
+		if req.HiddenFromAll != nil {
+			if _, err := s.DB.Exec(r.Context(), "UPDATE subscription_groups SET hidden_from_all = $3, updated_at = $4 WHERE user_id = $1 AND id = $2",
+				user, id, *req.HiddenFromAll, now); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))

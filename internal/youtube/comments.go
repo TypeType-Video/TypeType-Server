@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"html"
 	"strings"
 	"time"
 )
@@ -150,7 +149,7 @@ func commentFrom(vm map[string]any, entities map[string]map[string]any, now time
 	if c.ID == "" {
 		c.ID = Str(vm, "commentId")
 	}
-	c.Text = strings.ReplaceAll(html.EscapeString(Str(props, "content", "content")), "\n", "<br>")
+	c.Text = commentHTML(Str(props, "content", "content"))
 	if id := Str(author, "channelId"); id != "" {
 		c.AuthorURL = ChannelURL(id)
 	}

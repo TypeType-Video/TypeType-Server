@@ -17,7 +17,7 @@ func (s *Server) channelRoutes(rt *Router) {
 			plain(w, r, http.StatusBadRequest, "Missing 'url' parameter")
 			return
 		}
-		s.channelPage(w, r, raw, r.URL.Query().Get("nextpage"))
+		s.channelPage(w, r, raw, r.URL.Query().Get("nextpage"), r.URL.Query().Get("sort"))
 	}))
 	rt.Handle("POST", "/channel/page", s.zones.channel.Limit(nil, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -32,7 +32,7 @@ func (s *Server) channelRoutes(rt *Router) {
 			plain(w, r, http.StatusBadRequest, "Missing 'url' parameter")
 			return
 		}
-		s.channelPageSorted(w, r, req.URL, req.NextPage, req.Sort)
+		s.channelPage(w, r, req.URL, req.NextPage, req.Sort)
 	}))
 	rt.Handle("GET", "/channel/posts", s.zones.channel.Limit(nil, s.channelPosts))
 	rt.Handle("GET", "/channel/playlists", s.zones.channel.Limit(nil, func(w http.ResponseWriter, r *http.Request) {
@@ -65,11 +65,7 @@ func (s *Server) channelRoutes(rt *Router) {
 	}))
 }
 
-func (s *Server) channelPage(w http.ResponseWriter, r *http.Request, raw, page string) {
-	s.channelPageSorted(w, r, raw, page, "")
-}
-
-func (s *Server) channelPageSorted(w http.ResponseWriter, r *http.Request, raw, page, sort string) {
+func (s *Server) channelPage(w http.ResponseWriter, r *http.Request, raw, page, sort string) {
 	{
 		user, ok := s.publicAccess(w, r)
 		if !ok {
@@ -100,6 +96,11 @@ func (s *Server) channelPageSorted(w http.ResponseWriter, r *http.Request, raw, 
 			s.writeChannel(w, r, user, ch, raw, sort)
 			return
 		}
+		sort, ok = youtubeChannelSort(raw, sort)
+		if !ok {
+			plain(w, r, http.StatusBadRequest, "Invalid 'sort' parameter")
+			return
+		}
 		ch, f := s.cachedYoutubeChannel(r.Context(), raw, page, sort)
 		switch {
 		case f != nil && f.bad:
@@ -126,7 +127,7 @@ func (s *Server) writeChannel(w http.ResponseWriter, r *http.Request, user strin
 			}
 			ch.Videos = kept
 		}
-		ch = s.focusFor(r.Context(), user).limitChannel(ch, raw, newestFirst(sort))
+		ch = s.focusFor(r.Context(), user).limitChannel(ch, raw, newestFirst(sort) && !channelSearch(raw))
 	}
 	httpx.JSON(w, http.StatusOK, ch)
 }
@@ -135,7 +136,7 @@ func (s *Server) writeChannel(w http.ResponseWriter, r *http.Request, user strin
 func channelTTL(raw, next, sort string) int64 {
 	l := strings.ToLower(raw)
 	switch {
-	case strings.Contains(l, "/search"):
+	case channelSearch(raw):
 		return 600
 	case strings.Contains(l, "/streams"), strings.Contains(l, "/livestreams"):
 		return 300
@@ -149,9 +150,39 @@ func channelTTL(raw, next, sort string) int64 {
 	return 3600
 }
 
+func channelSearch(raw string) bool { return strings.Contains(strings.ToLower(raw), "/search") }
+
+// youtubeChannelSort is the order a YouTube channel page is read in. Only the videos tab has one: the other tabs and the
+// search keep YouTube's own order, whatever the page was sorted by before.
+func youtubeChannelSort(raw, sort string) (string, bool) {
+	sort = strings.ToLower(strings.TrimSpace(sort))
+	if sort != "" && !youtube.ValidChannelSort(sort) {
+		return "", false
+	}
+	if optionalChannelTab(raw) {
+		return "", true
+	}
+	return sort, true
+}
+
+// youtubeChannel asks YouTube for a page. A further page carries its order in its token, and the first page of another
+// order takes the channel's header from the latest videos, most often cached already.
+func (s *Server) youtubeChannel(ctx context.Context, raw, page, sort string) (*youtube.Channel, *extractFail, error) {
+	if page != "" || newestFirst(sort) {
+		ch, err := s.YT.Channel(ctx, raw, page)
+		return ch, nil, err
+	}
+	header, f := s.cachedYoutubeChannel(ctx, raw, "", "latest")
+	if f != nil {
+		return nil, f, nil
+	}
+	ch, err := s.YT.SortedChannel(ctx, raw, sort, header)
+	return ch, nil, err
+}
+
 func optionalChannelTab(raw string) bool {
 	l := strings.ToLower(raw)
-	return strings.Contains(l, "/shorts") || strings.Contains(l, "/streams") || strings.Contains(l, "/livestreams") || strings.Contains(l, "/search")
+	return strings.Contains(l, "/shorts") || strings.Contains(l, "/streams") || strings.Contains(l, "/livestreams") || channelSearch(raw)
 }
 
 // cachedYoutubeChannel is CachedChannelService: a channel page without a name, or a video tab without videos, is
@@ -168,8 +199,10 @@ func (s *Server) cachedYoutubeChannel(ctx context.Context, raw, page, sort strin
 		return valid(ttl)
 	}}
 	return publicCached(s, ctx, area, publicCacheKey("channel", raw, page, sort), func(ctx context.Context) (*youtube.Channel, *extractFail) {
-		ch, err := s.YT.Channel(ctx, raw, page)
+		ch, f, err := s.youtubeChannel(ctx, raw, page, sort)
 		switch {
+		case f != nil:
+			return nil, f
 		case errors.Is(err, youtube.ErrNotChannel), errors.Is(err, youtube.ErrBadPage):
 			return nil, &extractFail{Status: http.StatusBadRequest, Message: "Invalid channel URL", bad: true}
 		case err != nil:

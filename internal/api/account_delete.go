@@ -73,6 +73,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request, owner str
 	}
 	s.Auth.Forget(gone.SessionIDs...)
 	s.activity.forget(gone.UserIDs)
+	s.plugins.ForgetUsers(gone.UserIDs)
 	return true
 }
 

@@ -43,9 +43,10 @@ func (l Limits) withDefaults() Limits {
 }
 
 type env struct {
-	fetch *fetcher
-	kv    KV
-	log   *slog.Logger
+	fetch   *fetcher
+	sockets *dialer
+	kv      KV
+	log     *slog.Logger
 }
 
 // Runtime compiles and runs plugins. Compiled code is shared through one compilation cache.
@@ -65,7 +66,7 @@ func NewRuntime(limits Limits, kv KV, log *slog.Logger, proxy, cacheDir string) 
 			log.Warn("plugin_compile_cache", "err", err)
 		}
 	}
-	return &Runtime{limits: limits.withDefaults(), env: &env{fetch: newFetcher(proxy), kv: kv, log: log}, cache: cache}
+	return &Runtime{limits: limits.withDefaults(), env: &env{fetch: newFetcher(proxy), sockets: newDialer(proxy), kv: kv, log: log}, cache: cache}
 }
 
 // module is one loaded plugin version: its compiled code, its idle instances and its call budget.
@@ -151,17 +152,16 @@ func (m *module) instance(ctx context.Context) (*extism.Plugin, error) {
 		return p, nil
 	default:
 	}
-	p, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
-	if err != nil {
-		return nil, err
-	}
-	p.SetLogger(m.logger(m.env.log))
-	return p, nil
+	return m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
 }
 
 // call runs fn with in and decodes its result into out. Any trap, timeout or bad output becomes an *Error and the
 // instance that produced it is thrown away.
 func (m *module) call(ctx context.Context, fn string, in, out any) *Error {
+	return m.callWith(ctx, fn, in, out, &callState{m: m})
+}
+
+func (m *module) callWith(ctx context.Context, fn string, in, out any, st *callState) *Error {
 	wait, cancel := context.WithTimeout(ctx, slotWait)
 	select {
 	case m.slots <- struct{}{}:
@@ -175,14 +175,15 @@ func (m *module) call(ctx context.Context, fn string, in, out any) *Error {
 	}
 	defer func() { <-m.slots }()
 	input, _ := json.Marshal(in)
-	if len(input) > maxInputBytes {
+	if len(input) > st.inputLimit() {
 		return pluginErr(m.ref, fn, CodeBadInput, "input too large")
 	}
 	inst, err := m.instance(ctx)
 	if err != nil {
 		return pluginErr(m.ref, fn, CodeError, "instance: "+err.Error())
 	}
-	callCtx, stop := context.WithTimeout(context.WithValue(ctx, callKey{}, &callState{m: m}), m.limits.CallTime)
+	inst.SetLogger(m.logger(m.env.log, st))
+	callCtx, stop := context.WithTimeout(context.WithValue(ctx, callKey{}, st), m.limits.CallTime)
 	defer stop()
 	_, raw, err := inst.CallWithContext(callCtx, fn, input)
 	if err != nil {

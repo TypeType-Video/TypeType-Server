@@ -1,5 +1,6 @@
 Search:
   get:
+    security: []
     tags: [extraction]
     summary: Search videos by service
     parameters:
@@ -56,6 +57,7 @@ Search:
         $ref: ../components/common.yaml#/UpstreamTimeoutError
 SearchFilters:
   get:
+    security: []
     tags: [extraction]
     summary: Get search filters by service
     parameters:

@@ -48,6 +48,27 @@ type Tagged struct {
 type Profile struct {
 	Seen, Subscriptions, Favorites, WatchLater map[string]bool
 	Hidden                                     func(Video) bool
+	Disliked                                   map[string]bool
+	// ChannelTaste is, per channel, the liked videos minus the disliked ones.
+	ChannelTaste map[string]int
+}
+
+// A channel gains or loses weight with each like or dislike, up to tasteCap of them.
+const (
+	tasteCap     = 3
+	likeBonus    = 0.1
+	dislikeMalus = 0.25
+)
+
+func (p *Profile) taste(channel string) float64 {
+	switch t := p.ChannelTaste[channel]; {
+	case channel == "" || t == 0:
+		return 0
+	case t > 0:
+		return likeBonus * float64(min(t, tasteCap))
+	default:
+		return -dislikeMalus * float64(min(-t, tasteCap))
+	}
 }
 
 type Pool struct {
@@ -75,6 +96,7 @@ func score(v Video, p *Profile, base float64, intent Intent, now time.Time) floa
 	if p.WatchLater[v.URL] {
 		s += 0.08
 	}
+	s += p.taste(v.UploaderURL)
 	if LiveLike(v.Title) {
 		s -= 0.5
 	}
@@ -98,7 +120,7 @@ func scoreAndFilter(cands []Tagged, p *Profile, base float64, intent Intent, now
 	by := map[string]scored{}
 	for _, t := range cands {
 		v := t.Video
-		if v.URL == "" || p.Seen[v.URL] || p.Hidden != nil && p.Hidden(v) || v.IsLive || LiveLike(v.Title) {
+		if v.URL == "" || p.Seen[v.URL] || p.Disliked[v.URL] || p.Hidden != nil && p.Hidden(v) || v.IsLive || LiveLike(v.Title) {
 			continue
 		}
 		sc := scored{v, score(v, p, base, intent, now), t.Source}

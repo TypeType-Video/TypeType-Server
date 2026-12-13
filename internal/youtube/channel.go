@@ -32,6 +32,7 @@ var tabParams = map[string]string{
 	"videos":  "EgZ2aWRlb3PyBgQKAjoA",
 	"streams": "EgdzdHJlYW1z8gYECgJ6AA==",
 	"shorts":  "EgZzaG9ydHPyBgUKA5oBAA==",
+	"search":  "EgZzZWFyY2jyBgQKAloA",
 }
 
 var ErrNotChannel = errors.New("not a YouTube channel URL")
@@ -50,7 +51,7 @@ func (c *Client) ChannelTarget(ctx context.Context, raw string) (string, string,
 		return "", "", ErrNotChannel
 	}
 	tab := "videos"
-	if last := segs[len(segs)-1]; len(segs) >= 2 && (last == "videos" || last == "streams" || last == "shorts" || last == "featured" ||
+	if last := segs[len(segs)-1]; len(segs) >= 2 && (last == "videos" || last == "streams" || last == "shorts" || last == "search" || last == "featured" ||
 		last == "playlists" || last == "community" || last == "about" || last == "podcasts" || last == "releases") {
 		if _, ok := tabParams[last]; ok {
 			tab = last
@@ -76,6 +77,15 @@ func (c *Client) ChannelTarget(ctx context.Context, raw string) (string, string,
 	return id, tab, nil
 }
 
+// channelQuery is what a channel search URL looks for.
+func channelQuery(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("query")
+}
+
 // Channel reads a channel header and the first page of one of its video tabs, or the page a token points to.
 func (c *Client) Channel(ctx context.Context, raw, page string) (*Channel, error) {
 	if page != "" {
@@ -89,18 +99,18 @@ func (c *Client) Channel(ctx context.Context, raw, page string) (*Channel, error
 			return nil, err
 		}
 		ch := &Channel{Videos: []VideoItem{}, SubscriberCount: -1, ID: parts[0], Name: parts[1], AvatarURL: parts[2]}
-		var items []any
-		for _, a := range List(res, "onResponseReceivedActions") {
-			items = append(items, List(a, "appendContinuationItemsAction", "continuationItems")...)
-		}
-		c.fillGrid(ch, items)
+		c.fillGrid(ch, continuationItems(res, "appendContinuationItemsAction"))
 		return ch, nil
 	}
 	id, tab, err := c.ChannelTarget(ctx, raw)
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.call(ctx, Web, "browse", map[string]any{"browseId": id, "params": tabParams[tab]}, channelSkip)
+	body := map[string]any{"browseId": id, "params": tabParams[tab]}
+	if tab == "search" {
+		body["query"] = channelQuery(raw)
+	}
+	res, err := c.call(ctx, Web, "browse", body, channelSkip)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +122,9 @@ func (c *Client) channelPage(id string, res map[string]any) *Channel {
 	ch := &Channel{Videos: []VideoItem{}, SubscriberCount: -1, ID: id}
 	parseChannelHeader(ch, res)
 	for _, t := range List(res, "contents", "twoColumnBrowseResultsRenderer", "tabs") {
+		if found := Obj(t, "expandableTabRenderer"); Bool(found, "selected") {
+			c.fillGrid(ch, List(found, "content", "sectionListRenderer", "contents"))
+		}
 		tr := Obj(t, "tabRenderer")
 		if !Bool(tr, "selected") {
 			continue
@@ -129,6 +142,9 @@ func (c *Client) fillGrid(ch *Channel, items []any) {
 	now := time.Now()
 	for _, it := range items {
 		content := Dig(it, "richItemRenderer", "content")
+		if content == nil {
+			content = Dig(it, "itemSectionRenderer", "contents", 0)
+		}
 		if content == nil {
 			content = it
 		}

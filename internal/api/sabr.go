@@ -127,13 +127,19 @@ func (s *Server) respondPrepared(w http.ResponseWriter, r *http.Request, ss *sab
 	if kind, msg := ss.Failure(); kind != "" {
 		s.Log.Warn("sabr session failed", "videoId", ss.VideoID, "kind", kind, "msg", msg)
 		s.Sabr.Release(ss)
-		if kind == sabr.FailUpstreamRefused && start > 0 {
-			resumeRefused(w, r, s.refusals.refused(ss.VideoID, time.Now()))
+		if kind != sabr.FailContentMissing && s.writeTrouble(w, r, ss.VideoID) {
+			return
+		}
+		if kind == sabr.FailUpstreamRefused && start > 0 && !ss.RunningLive() {
+			s.refuseResume(w, r, ss.VideoID, s.refusals.refused(ss.VideoID, time.Now()))
 			return
 		}
 		if rs, _ := s.blocks.get(ss.VideoID); kind == sabr.FailVideoBlocked && rs != nil {
 			s.writeBlocked(w, r, ss.VideoID, rs)
 			return
+		}
+		if ss.RunningLive() {
+			kind = liveFailure(kind)
 		}
 		sabrFailure(w, r, kind)
 		return
@@ -142,7 +148,8 @@ func (s *Server) respondPrepared(w http.ResponseWriter, r *http.Request, ss *sab
 		s.refusals.played(ss.VideoID)
 	}
 	resp := playbackResponse{SessionID: ss.ID, VideoID: ss.VideoID, VideoItag: ss.Video.Itag, AudioItag: ss.Audio.Itag,
-		AudioTrackID: ss.Audio.AudioTrackID(), StartTimeMs: start, Generation: ss.Generation(), Ready: ready, Status: "preparing"}
+		AudioTrackID: ss.Audio.AudioTrackID(), StartTimeMs: start, Generation: ss.Generation(), Ready: ready, Status: "preparing",
+		Live: ss.Live()}
 	status := http.StatusAccepted
 	if ready {
 		m := "/sabr/playback/" + ss.ID + "/manifest"
@@ -189,10 +196,13 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 	user := s.optionalUserID(r)
 	p := readPlaybackRequest(r)
 	start := p.start()
+	if s.acceptance.waits(videoID) && s.writeTrouble(w, r, videoID) {
+		return
+	}
 	if start > 0 {
 		if left := s.refusals.wait(videoID, time.Now()); left > 0 {
 			s.Log.Info("sabr_resume_waits", "videoId", videoID, "startMs", start, "retryMs", left.Milliseconds())
-			resumeRefused(w, r, left)
+			s.refuseResume(w, r, videoID, left)
 			return
 		}
 	}
@@ -225,16 +235,17 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), sabrInfoTimeout)
 	info, err := s.Sabr.Token().Info(ctx, videoID)
 	cancel()
+	signedIn := false
 	if needsSignedIn(videoID, err) {
 		if s.hasYoutubeSession(r.Context(), user) {
 			info, _, err = s.signedInSabr(r.Context(), user, videoID)
+			signedIn = err == nil
 		}
 	}
 	infoAt := time.Since(began)
 	if err != nil {
 		s.Log.Warn("sabr info", "videoId", videoID, "err", err)
-		if rs := s.videoBlock(r.Context(), videoID, err); rs != nil {
-			s.writeBlocked(w, r, videoID, rs)
+		if s.writeRefusal(w, r, videoID, err) {
 			return
 		}
 		plain(w, r, http.StatusUnprocessableEntity, "SABR probe failed")
@@ -255,10 +266,11 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 		owner = videoID
 	}
 	ss := s.Sabr.Create(info, videoID, owner, video, audio, start, deref(p.AudioOnly), 0)
-	if s.acceptance != nil {
+	if s.acceptance != nil && !signedIn && !info.Broadcast {
 		s.acceptance.played(videoID)
 	}
 	s.awaitInit(r.Context(), ss)
+	start = ss.StartMs(start)
 	initAt := time.Since(began)
 	if isPrewarm {
 		s.Sabr.Remember(key, ss, start)
@@ -336,6 +348,9 @@ func (s *Server) sabrSeek(w http.ResponseWriter, r *http.Request) {
 	info, err := s.Sabr.Token().Info(ctx, ss.VideoID)
 	cancel()
 	if err != nil {
+		if s.writeTrouble(w, r, ss.VideoID) {
+			return
+		}
 		plain(w, r, http.StatusUnprocessableEntity, "SABR probe failed")
 		return
 	}
@@ -363,6 +378,7 @@ func (s *Server) sabrSeek(w http.ResponseWriter, r *http.Request) {
 	next := s.Sabr.Create(info, ss.VideoID, ss.UserID, video, audio, target, deref(p.AudioOnly), ss.Generation()+1)
 	s.Sabr.Release(ss)
 	s.awaitInit(r.Context(), next)
+	target = next.StartMs(target)
 	s.respondPrepared(w, r, next, target, s.awaitReady(r.Context(), next, target, deref(p.AudioOnly)))
 }
 

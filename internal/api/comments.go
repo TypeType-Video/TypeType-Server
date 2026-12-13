@@ -50,6 +50,7 @@ func (s *Server) commentRoutes(rt *Router) {
 	rt.Handle("GET", "/comments/voice", s.commentVoice)
 	rt.Handle("GET", "/comments/search", s.commentSearch)
 	rt.Handle("GET", "/comments/replies", s.comments("repliesPage"))
+	rt.Handle("POST", "/comments/translate", s.commentTranslate)
 }
 
 func (s *Server) comments(pageParam string) http.HandlerFunc {

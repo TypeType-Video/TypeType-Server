@@ -40,11 +40,12 @@ SubscriptionCreateRequest:
     avatarUrl: { type: string }
 SubscriptionGroupItem:
   type: object
-  required: [id, name, channelCount, createdAt, updatedAt]
+  required: [id, name, channelCount, hiddenFromAll, createdAt, updatedAt]
   properties:
     id: { type: string, format: uuid }
     name: { type: string, minLength: 1, maxLength: 100 }
     channelCount: { type: integer, minimum: 0 }
+    hiddenFromAll: { type: boolean, description: The group's channels stay out of the All feed and show only in the group. }
     createdAt: { type: integer, format: int64 }
     updatedAt: { type: integer, format: int64 }
 SubscriptionGroupRequest:
@@ -52,6 +53,13 @@ SubscriptionGroupRequest:
   required: [name]
   properties:
     name: { type: string, minLength: 1, maxLength: 100 }
+    hiddenFromAll: { type: boolean, default: false }
+SubscriptionGroupChangeRequest:
+  type: object
+  minProperties: 1
+  properties:
+    name: { type: string, minLength: 1, maxLength: 100 }
+    hiddenFromAll: { type: boolean }
 SubscriptionGroupMembershipRequest:
   type: object
   required: [channelUrl]

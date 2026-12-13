@@ -1,5 +1,6 @@
 Settings:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Get current user settings
     responses:
@@ -10,6 +11,7 @@ Settings:
             schema: { $ref: ../components/access-control.yaml#/SettingsItem }
       '401': { description: Missing or invalid token }
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Replace current user settings
     requestBody:
@@ -27,6 +29,7 @@ Settings:
       '401': { description: Missing or invalid token }
 AllowedChannels:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List channels allowed for the current user
     responses:
@@ -39,6 +42,7 @@ AllowedChannels:
               items: { $ref: ../components/access-control.yaml#/AllowedChannelItem }
       '401': { description: Missing or invalid token }
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Add an allowed channel
     requestBody:
@@ -56,6 +60,7 @@ AllowedChannels:
       '401': { description: Missing or invalid token }
 AllowedChannel:
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Delete an allowed channel by URL
     parameters:
@@ -69,6 +74,7 @@ AllowedChannel:
       '404': { description: Not found }
 AdminSettings:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Get instance admin settings
     responses:
@@ -80,6 +86,7 @@ AdminSettings:
       '401': { description: Missing or invalid token }
       '403': { description: Admin role required }
   put:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Replace instance admin settings
     requestBody:

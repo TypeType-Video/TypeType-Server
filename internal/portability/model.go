@@ -138,6 +138,7 @@ const (
 	TypePlaylistVideo   = "playlistVideo"
 	TypeWatchLater      = "watchLater"
 	TypeFavorite        = "favorite"
+	TypeDislike         = "dislike"
 	TypeProgress        = "progress"
 	TypeSearchHistory   = "searchHistory"
 	TypeSavedPlaylist   = "savedPlaylist"
@@ -160,7 +161,7 @@ func (r *Record) Category() Category {
 		return Playlists
 	case TypeWatchLater:
 		return WatchLater
-	case TypeFavorite:
+	case TypeFavorite, TypeDislike:
 		return Favorites
 	case TypeProgress:
 		return Progress
@@ -214,7 +215,12 @@ func (r *Record) StableKey() string {
 		return "settings"
 	case TypeRecommender:
 		return "recommender"
+	case TypeDislike:
+		return "dislike:" + lower(r.VideoURL)
 	case TypeContentFilter:
+		if r.Kind == "hiddenVideo" {
+			return lower(r.Kind) + ":" + string(r.Metadata) + ":" + lower(r.Value)
+		}
 		return lower(r.Kind) + ":" + lower(r.Value)
 	}
 	return ""

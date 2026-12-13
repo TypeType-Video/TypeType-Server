@@ -1,5 +1,6 @@
 AdminUsersSearch:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Search users for admin allow-list management
     parameters:
@@ -12,6 +13,7 @@ AdminUsersSearch:
       '403': { description: Admin role required }
 AdminUserAllowList:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Get effective admin allow-list view for a user
     parameters:
@@ -23,6 +25,7 @@ AdminUserAllowList:
       '404': { description: User not found }
 AdminUserAllowedChannels:
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Add a user-specific allowed channel
     parameters:
@@ -37,6 +40,7 @@ AdminUserAllowedChannels:
       '404': { description: User not found }
 AdminUserAllowedChannel:
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Delete a user-specific allowed channel
     parameters:
@@ -47,11 +51,13 @@ AdminUserAllowedChannel:
       '404': { description: User or channel not found }
 AdminAllowedPlaylists:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List global allowed playlists
     responses:
       '200': { description: Global allowed playlists }
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Add a global allowed playlist
     requestBody:
@@ -61,6 +67,7 @@ AdminAllowedPlaylists:
       '201': { description: Created allowed playlist }
 AdminAllowedPlaylist:
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Delete a global allowed playlist
     parameters:
@@ -70,6 +77,7 @@ AdminAllowedPlaylist:
       '404': { description: Playlist not found }
 AdminUserAllowedPlaylists:
   post:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Add a user-specific allowed playlist
     parameters:
@@ -82,6 +90,7 @@ AdminUserAllowedPlaylists:
       '404': { description: User not found }
 AdminUserAllowedPlaylist:
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: Delete a user-specific allowed playlist
     parameters:

@@ -147,12 +147,15 @@ CommunityPostItem:
     textualCommentCount: { type: string }
     images: { type: array, items: { type: string } }
     poll:
+      type: object
       nullable: true
       allOf: [{ $ref: '#/CommunityPostPoll' }]
     video:
+      type: object
       nullable: true
       allOf: [{ $ref: '#/CommunityPostVideo' }]
     sharedPost:
+      type: object
       nullable: true
       allOf: [{ $ref: '#/CommunityPostItem' }]
 CommunityPostPoll:
@@ -247,9 +250,11 @@ CommentItem:
     replyCount: { type: integer }
     repliesPage: { type: string, nullable: true }
     image:
+      type: object
       nullable: true
       allOf: [{ $ref: '#/CommentImage' }]
     voiceReply:
+      type: object
       nullable: true
       allOf: [{ $ref: '#/CommentVoiceReply' }]
 CommentImage:
@@ -257,7 +262,7 @@ CommentImage:
   required: [url, animated]
   properties:
     url: { type: string, nullable: true, description: Largest image variant. Null when YouTube explains why the image is missing. }
-    animated: { type: boolean, description: True for GIFs, often served as animated WebP. }
+    animated: { type: boolean, description: "True for GIFs, often served as animated WebP." }
     unavailableText: { type: string, nullable: true }
 CommentVoiceReply:
   type: object

@@ -248,6 +248,7 @@ func testBuilder(url string) *Builder {
 	snaps := NewSnapshots(nil, func(context.Context, string) ([]Subscription, error) { return []Subscription{{"c1", "One"}}, nil },
 		func(context.Context, string) ([]string, []string, error) { return nil, nil, nil },
 		func(context.Context, string) []string { return nil },
+		func(context.Context, string) []Dislike { return nil },
 		func(context.Context, string, string) map[string]bool { return map[string]bool{CatSubscriptions: true} })
 	sources := NewSources(Loaders{Search: func(context.Context, string) []youtube.VideoItem {
 		return []youtube.VideoItem{video("s1", "c"), video("s2", "c")}
@@ -313,5 +314,31 @@ func TestHomeBuildsPagesAndHides(t *testing.T) {
 	}
 	if home.LastTrace(ctx, "u") == nil {
 		t.Fatal("no trace kept")
+	}
+}
+
+func TestASnapshotNamesDislikesOnlyWhenTheAlgorithmMayReadThem(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		snaps := NewSnapshots(nil, nil, func(context.Context, string) ([]string, []string, error) { return nil, nil, nil },
+			func(context.Context, string) []string { return []string{"meh", "bad"} },
+			func(context.Context, string) []Dislike {
+				return []Dislike{{VideoURL: "bad", Title: "Loud prank", ChannelURL: "shouty", At: 7}}
+			},
+			func(context.Context, string, string) map[string]bool {
+				return map[string]bool{CatNotInterested: allowed}
+			})
+		body := snaps.Snapshot(context.Background(), PageRequest{User: "u", AlgorithmID: "discovery"}, false)
+		refused, disliked := body["not_interested"].([]any), body["dislikes"].([]any)
+		if !allowed {
+			if len(refused)+len(disliked) != 0 {
+				t.Fatalf("sent without the right to: %v %v", refused, disliked)
+			}
+			continue
+		}
+		d := disliked[0].(map[string]any)
+		if len(refused) != 2 || len(disliked) != 1 || d["video_url"] != "bad" || d["channel_url"] != "shouty" || d["title"] != "Loud prank" ||
+			d["added_at"] != int64(7) {
+			t.Fatalf("%v %v", refused, disliked)
+		}
 	}
 }

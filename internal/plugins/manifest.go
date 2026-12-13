@@ -19,6 +19,7 @@ const (
 	maxDescriptionLen = 500
 	maxHosts          = 64
 	maxSettings       = 16
+	maxAccountFields  = 8
 	maxTests          = 8
 )
 
@@ -48,15 +49,19 @@ func (m *Manifest) Validate() error {
 	if m.Homepage != "" && !strings.HasPrefix(m.Homepage, "https://") {
 		return fmt.Errorf("homepage: https required")
 	}
-	if err := m.validateSettings(); err != nil {
+	if err := validateSettings("settings", m.Settings, maxSettings, SettingString, SettingList, SettingBool); err != nil {
 		return err
 	}
-	for name, hosts := range map[string][]string{"fetch": m.Network.Fetch, "media": m.Network.Media, "urls": m.Network.URLs} {
+	if err := m.validateAccount(); err != nil {
+		return err
+	}
+	for name, hosts := range map[string][]string{"fetch": m.Network.Fetch, "media": m.Network.Media, "urls": m.Network.URLs,
+		"sockets": m.Network.Sockets} {
 		if err := m.validateHosts(name, hosts); err != nil {
 			return err
 		}
 	}
-	if len(m.Network.URLs) == 0 {
+	if len(m.Network.URLs) == 0 && m.IsService() {
 		return fmt.Errorf("network.urls: at least one host, so links can be routed to the plugin")
 	}
 	if len(m.Tests) > maxTests {
@@ -70,23 +75,45 @@ func (m *Manifest) Validate() error {
 	return nil
 }
 
-func (m *Manifest) validateSettings() error {
-	if len(m.Settings) > maxSettings {
-		return fmt.Errorf("settings: at most %d", maxSettings)
+func validateSettings(field string, settings []Setting, limit int, types ...string) error {
+	if len(settings) > limit {
+		return fmt.Errorf("%s: at most %d", field, limit)
 	}
 	seen := map[string]bool{}
-	for i, s := range m.Settings {
+	for i, s := range settings {
 		switch {
 		case !keyRe.MatchString(s.Key) || seen[s.Key]:
-			return fmt.Errorf("settings[%d].key: %q must be unique, lowercase, letters, digits and _", i, s.Key)
+			return fmt.Errorf("%s[%d].key: %q must be unique, lowercase, letters, digits and _", field, i, s.Key)
 		case strings.TrimSpace(s.Label) == "" || len(s.Label) > maxNameLen:
-			return fmt.Errorf("settings[%d].label: required, at most %d characters", i, maxNameLen)
-		case s.Type != SettingString && s.Type != SettingList && s.Type != SettingBool:
-			return fmt.Errorf("settings[%d].type: one of string, list, bool", i)
+			return fmt.Errorf("%s[%d].label: required, at most %d characters", field, i, maxNameLen)
+		case len(s.Description) > maxDescriptionLen:
+			return fmt.Errorf("%s[%d].description: at most %d characters", field, i, maxDescriptionLen)
+		case !slices.Contains(types, s.Type):
+			return fmt.Errorf("%s[%d].type: one of %s", field, i, strings.Join(types, ", "))
+		case s.Type == SettingSecret && s.Default != nil:
+			return fmt.Errorf("%s[%d].default: a secret has no default", field, i)
 		}
 		seen[s.Key] = true
 	}
 	return nil
+}
+
+// validateAccount keeps everything that acts for one user behind a capability that runs for one user: account
+// settings and sockets only make sense when the server calls the plugin for a user who turned it on.
+func (m *Manifest) validateAccount() error {
+	if !m.ForAccounts() {
+		switch {
+		case m.Account != nil:
+			return fmt.Errorf("account: only a plugin with the %s capability runs for a user", FnPlayback)
+		case len(m.Network.Sockets) > 0:
+			return fmt.Errorf("network.sockets: only a plugin with the %s capability may open sockets", FnPlayback)
+		}
+		return nil
+	}
+	if m.Account == nil {
+		return nil
+	}
+	return validateSettings("account.settings", m.Account.Settings, maxAccountFields, SettingString, SettingBool, SettingSecret)
 }
 
 func (m *Manifest) validateHosts(name string, hosts []string) error {
@@ -120,5 +147,21 @@ func (m *Manifest) setting(key string) *Setting {
 }
 
 func (m *Manifest) Has(capability string) bool { return slices.Contains(m.Capabilities, capability) }
+
+// IsService says whether the plugin adds a service: only then does it show in the service picker and own links.
+func (m *Manifest) IsService() bool {
+	return slices.ContainsFunc(m.Capabilities, func(c string) bool { return slices.Contains(serviceCapabilities, c) })
+}
+
+// ForAccounts says whether the server calls the plugin for users who turn it on for themselves.
+func (m *Manifest) ForAccounts() bool { return m.Has(FnPlayback) }
+
+// AccountSettings lists what a user fills in to turn the plugin on, secrets included.
+func (m *Manifest) AccountSettings() []Setting {
+	if m.Account == nil {
+		return nil
+	}
+	return m.Account.Settings
+}
 
 func (m *Manifest) Ref() Ref { return Ref{ID: m.ID, Name: m.Name, Version: m.Version} }

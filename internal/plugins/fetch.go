@@ -79,11 +79,23 @@ func (f *fetcher) check(ctx context.Context, p Policy, raw string) (*url.URL, er
 
 // do runs one plugin request, following up to maxRedirects redirects, each checked against the policy.
 func (f *fetcher) do(ctx context.Context, p Policy, req FetchRequest) FetchResponse {
+	return f.send(ctx, p, req, false)
+}
+
+// send is do with writes: PUT, PATCH and DELETE only pass for a plugin that runs for a user who turned it on, since
+// a service plugin only reads public data.
+func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes bool) FetchResponse {
 	method := strings.ToUpper(req.Method)
 	if method == "" {
 		method = http.MethodGet
 	}
-	if method != http.MethodGet && method != http.MethodPost && method != http.MethodHead {
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodHead:
+	case http.MethodPut, http.MethodPatch, http.MethodDelete:
+		if !writes {
+			return failed("bad_request", "method "+method+" only works while the plugin runs for a user")
+		}
+	default:
 		return failed("bad_request", "method "+method+" not allowed")
 	}
 	if len(req.Body) > maxRequestBody {
@@ -102,7 +114,7 @@ func (f *fetcher) do(ctx context.Context, p Policy, req FetchRequest) FetchRespo
 			return failure(err)
 		}
 		var body io.Reader
-		if req.Body != "" && method == http.MethodPost {
+		if req.Body != "" && method != http.MethodGet && method != http.MethodHead {
 			body = strings.NewReader(req.Body)
 		}
 		hr, _ := http.NewRequestWithContext(ctx, method, u.String(), body)

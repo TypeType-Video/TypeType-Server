@@ -1,0 +1,41 @@
+Dislikes:
+  get:
+    security: [{ bearerAuth: [] }]
+    tags: [user-data]
+    summary: List the videos the current user dislikes
+    description: A dislike stays on this server. The provider is never told.
+    responses:
+      '200':
+        description: Disliked videos, most recent first.
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: ../components/favorites.yaml#/DislikedVideo }
+      '401': { $ref: ../components/common.yaml#/JsonError }
+Dislike:
+  parameters:
+    - name: videoUrl
+      in: path
+      required: true
+      schema: { type: string, minLength: 1 }
+  post:
+    security: [{ bearerAuth: [] }]
+    tags: [user-data]
+    summary: Dislike a video
+    description: Takes the video out of the favorites, which hold the liked videos.
+    responses:
+      '201':
+        description: The dislike.
+        content:
+          application/json:
+            schema: { $ref: ../components/favorites.yaml#/DislikedVideo }
+      '401': { $ref: ../components/common.yaml#/JsonError }
+  delete:
+    security: [{ bearerAuth: [] }]
+    tags: [user-data]
+    summary: Take a dislike back
+    responses:
+      '204': { description: Removed. }
+      '401': { $ref: ../components/common.yaml#/JsonError }
+      '404': { $ref: ../components/common.yaml#/JsonError }

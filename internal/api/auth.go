@@ -179,6 +179,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		ident = strings.TrimSpace(*req.Email)
 	}
 	t, ok, err := s.Auth.Login(ctx, ident, *req.Password)
+	if errors.Is(err, auth.ErrSuspended) {
+		plain(w, r, http.StatusForbidden, "Account suspended")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

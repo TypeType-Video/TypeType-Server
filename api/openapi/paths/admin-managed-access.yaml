@@ -1,5 +1,6 @@
 AdminManagedAccessUsers:
   get:
+    security: [{ bearerAuth: [] }]
     tags: [user-data]
     summary: List users whose access mode was explicitly managed by admin
     parameters:

@@ -16,13 +16,15 @@ var (
 // in step with the schema.
 var userTables = []string{"history", "favorites", "progress", "watch_later", "subscriptions", "subscription_groups", "saved_playlists",
 	"search_history", "settings", "allowed_channels", "allowed_playlists", "blocked_channels", "blocked_keywords", "blocked_videos",
+	"hidden_videos", "disliked_videos",
 	"bug_reports", "notification_states", "notification_read_items", "push_notification_deliveries", "push_notification_seen_videos",
 	"push_notification_baselines", "push_devices", "channel_notification_preferences", "password_resets", "sessions", "user_avatars",
 	"user_seekbar_icons", "user_channel_interest", "user_topic_interest", "youtube_sessions", "twitch_accounts", "youtube_session_pairings",
 	"youtube_takeout_import_jobs", "youtube_takeout_playlist_keys", "recommendation_events", "recommendation_feed_history",
 	"recommendation_feedback", "recommendation_onboarding_preferences", "recommendation_onboarding_state", "recommender_user_settings",
 	"focus_settings", "recommender_feedback", "rss_user_policies", "twitch_live_notifications",
-	"twitch_live_notification_settings", "twitch_live_channel_preferences", "presence_keys", "bilibili_sessions"}
+	"twitch_live_notification_settings", "twitch_live_channel_preferences", "presence_keys", "bilibili_sessions",
+	"plugin_accounts", "sponsorblock_identities"}
 
 // purgeUser deletes the user row and every row keyed by its id. Rows that hang off another key go first.
 func purgeUser(ctx context.Context, tx pgx.Tx, id string) error {

@@ -1,0 +1,130 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"time"
+
+	"typetype.dev/server/internal/httpx"
+	"typetype.dev/server/internal/youtube"
+)
+
+const (
+	recoveringRetry    = 2 * time.Second
+	blockedRetry       = time.Minute
+	recoveringMessage  = "YouTube is blocking this server. It is switching to another connection."
+	providerBlockedErr = "provider_access_blocked"
+)
+
+// trouble is the state to answer a failed playback with: a session being checked counts as a repair, since the
+// answer is not known yet.
+func (a *acceptance) trouble() youtubeState {
+	if a == nil || a.health == nil {
+		return youtubeOK
+	}
+	if a.repairing.Load() {
+		return youtubeRecovering
+	}
+	return a.health.get()
+}
+
+// suspect starts a check of the session after a refusal that is not the video's.
+func (a *acceptance) suspect() {
+	if a != nil && a.trouble() == youtubeOK && !a.health.trusted() {
+		a.onHold("player_refused", refusedAt{})
+	}
+}
+
+// exitRefused starts a repair once YouTube refused a video known to play through this exit. The rest after a repair
+// does not apply, since that repair had passed; a renewal already looking for a session counts as the repair.
+func (a *acceptance) exitRefused() {
+	if a.trouble() != youtubeOK {
+		return
+	}
+	a.restUntil.Store(0)
+	if !a.onHold("exit_refused", refusedAt{}) {
+		a.health.set(youtubeRecovering)
+	}
+}
+
+// exitServes asks the web player for another video through the same exit. YouTube tells an exit it refuses that
+// ordinary videos are gone or blocked in its country, so a refusal speaks for the video only when others play.
+func (s *Server) exitServes(ctx context.Context, refusedID string) bool {
+	a := s.acceptance
+	if a == nil || a.health == nil || s.YT == nil {
+		return true
+	}
+	a.mu.Lock()
+	last := a.lastVideo
+	a.mu.Unlock()
+	refused := false
+	for _, id := range []string{last, referenceVideo} {
+		if id == "" || id == refusedID {
+			continue
+		}
+		switch rs, err := s.YT.Playability(ctx, id); {
+		case err != nil:
+		case rs == nil:
+			return true
+		default:
+			refused = true
+		}
+	}
+	return !refused
+}
+
+// waits reports whether videoID was already refused during the repair under way: asking YouTube again before it ends
+// would only be refused again.
+func (a *acceptance) waits(videoID string) bool {
+	return a != nil && a.health != nil && a.trouble() == youtubeRecovering && a.health.wasRefused(videoID)
+}
+
+type troubleBody struct {
+	httpx.ErrorBody
+	Recovering   bool  `json:"recovering"`
+	Retryable    bool  `json:"retryable"`
+	RetryAfterMs int64 `json:"retryAfterMs"`
+}
+
+// writeTrouble answers a playback that failed because YouTube refuses the server, and reports whether it did.
+func (s *Server) writeTrouble(w http.ResponseWriter, r *http.Request, videoID string) bool {
+	state := s.acceptance.trouble()
+	if state == youtubeOK {
+		return false
+	}
+	msg, retry := providerBlockedMessage, blockedRetry
+	if state == youtubeRecovering {
+		msg, retry = recoveringMessage, recoveringRetry
+		s.acceptance.health.refuse(videoID)
+	}
+	body := troubleBody{ErrorBody: httpx.ErrorBody{Error: msg, Code: providerBlockedErr},
+		Recovering: state == youtubeRecovering, Retryable: true, RetryAfterMs: retry.Milliseconds()}
+	if id := httpx.RequestID(r.Context()); id != "" {
+		body.RequestID = &id
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
+	httpx.JSON(w, http.StatusServiceUnavailable, body)
+	return true
+}
+
+// writeRefusal answers a token session YouTube refused: the video's own restriction, or the server's trouble.
+func (s *Server) writeRefusal(w http.ResponseWriter, r *http.Request, videoID string, err error) bool {
+	if rs := s.videoBlock(r.Context(), videoID, err); rs != nil {
+		s.writeBlocked(w, r, videoID, rs)
+		return true
+	}
+	if s.writeTrouble(w, r, videoID) {
+		return true
+	}
+	if rs := refusalOf(err); rs != nil && rs.Code == providerBlockedErr {
+		s.writeBlocked(w, r, videoID, rs)
+		return true
+	}
+	return false
+}
+
+// fromExit tells the restrictions an exit YouTube refuses gets for ordinary videos.
+func fromExit(rs *youtube.Restriction) bool {
+	return rs.Code == "content_unavailable" || rs.Code == "geographic_restriction" || rs.Code == providerBlockedErr
+}

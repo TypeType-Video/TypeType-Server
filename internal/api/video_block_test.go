@@ -14,9 +14,11 @@ import (
 	"typetype.dev/server/internal/youtube"
 )
 
-// webPlayer answers every YouTube request with the playabilityStatus given, and counts the player calls.
+// webPlayer answers every YouTube request with the playabilityStatus given, except the video that plays, and counts
+// the player calls.
 type webPlayer struct {
 	status string
+	plays  string
 	calls  atomic.Int32
 }
 
@@ -24,7 +26,13 @@ func (p *webPlayer) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.Contains(r.URL.Path, "/player") {
 		p.calls.Add(1)
 	}
-	body, _ := json.Marshal(map[string]any{"playabilityStatus": json.RawMessage(p.status)})
+	status := p.status
+	if r.Body != nil && p.plays != "" {
+		if asked, _ := io.ReadAll(r.Body); strings.Contains(string(asked), p.plays) {
+			status = `{"status":"OK"}`
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"playabilityStatus": json.RawMessage(status)})
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
 		Body: io.NopCloser(strings.NewReader(string(body))), Request: r}, nil
 }

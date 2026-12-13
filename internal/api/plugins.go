@@ -15,6 +15,7 @@ import (
 
 func (s *Server) startPlugins() {
 	key := sha256.Sum256([]byte("typetype.plugin-media." + s.Cfg.JWTSecret))
+	accountKey := sha256.Sum256([]byte("typetype.plugin-account." + s.Cfg.JWTSecret))
 	cfg := s.Cfg.Plugins
 	s.pluginHTTP = newPluginMediaClient(cfg.ProxyURL)
 	s.plugins = plugins.NewManager(s.DB, s.Cache, s.Log, plugins.Options{
@@ -24,6 +25,7 @@ func (s *Server) startPlugins() {
 			Instances: max(1, config.IntEnv("PLUGINS_INSTANCES", 4)),
 		},
 		Proxy: cfg.ProxyURL, CacheDir: cfg.CacheDir, MediaKey: key[:],
+		SecretKey: secretConfig("PLUGIN_SECRET_ENCRYPTION_KEY"), AccountKey: accountKey[:],
 	})
 	if s.DB != nil {
 		s.plugins.Start(context.Background(), cfg.OfficialIndex, cfg.CommunityIndex)
@@ -63,6 +65,9 @@ func (s *Server) services(w http.ResponseWriter, r *http.Request) {
 	out := append([]serviceInfo{}, builtinServices...)
 	for _, p := range s.plugins.Active() {
 		m, st := p.Manifest(), p.Status()
+		if !m.IsService() {
+			continue
+		}
 		out = append(out, serviceInfo{ID: p.ServiceID, Name: m.Name, Kind: "plugin", PluginID: m.ID, Version: m.Version,
 			Capabilities: m.Capabilities, URLHosts: p.Policy().URLs, Icon: plugins.IconPath(p.ServiceID, s.plugins.IconVersion(p.ServiceID)),
 			Available: st.Breaker == plugins.CircuitClosed || st.Breaker == plugins.CircuitHalfOpen})

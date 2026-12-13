@@ -32,10 +32,19 @@ const (
 
 type callKey struct{}
 
-// callState travels with one plugin call so host functions know whose policy and budgets apply.
+// callState travels with one plugin call so host functions know whose policy and budgets apply. account is set when
+// the call runs for one user.
 type callState struct {
 	m       *module
 	fetches atomic.Int32
+	account *accountCall
+}
+
+func (s *callState) inputLimit() int {
+	if s.account != nil {
+		return maxAccountInput
+	}
+	return maxInputBytes
 }
 
 func stateOf(ctx context.Context) *callState {
@@ -53,7 +62,7 @@ func hostFunctions() []extism.HostFunction {
 			if s.fetches.Add(1) > maxFetchesPerCall {
 				return failed("too_many_requests", "more than 24 requests in one call")
 			}
-			return s.m.env.fetch.do(ctx, s.m.policy, req)
+			return s.m.env.fetch.send(ctx, s.m.policy, req, s.account != nil)
 		}),
 		jsonHost("tt_http_fetch_all", func(ctx context.Context, s *callState, in []byte) any {
 			var reqs []FetchRequest
@@ -66,7 +75,7 @@ func hostFunctions() []extism.HostFunction {
 			out := make([]FetchResponse, len(reqs))
 			var wg sync.WaitGroup
 			for i, req := range reqs {
-				wg.Go(func() { out[i] = s.m.env.fetch.do(ctx, s.m.policy, req) })
+				wg.Go(func() { out[i] = s.m.env.fetch.send(ctx, s.m.policy, req, s.account != nil) })
 			}
 			wg.Wait()
 			return out
@@ -89,6 +98,8 @@ func hostFunctions() []extism.HostFunction {
 				return false
 			case s.m.env.kv == nil, !s.m.kvWrites.allow(time.Now()):
 				return false
+			case s.account != nil && s.account.mentions(req.Key+"\x00"+req.Value):
+				return false
 			}
 			ttl := time.Duration(req.TTLSeconds) * time.Second
 			if ttl <= 0 {
@@ -96,6 +107,9 @@ func hostFunctions() []extism.HostFunction {
 			}
 			return s.m.env.kv.Set(ctx, s.m.kvPrefix()+req.Key, req.Value, min(ttl, maxKVTTL)) == nil
 		}),
+	}
+	for name, fn := range accountHostFunctions() {
+		fns = append(fns, jsonHost(name, fn))
 	}
 	for i := range fns {
 		fns[i].SetNamespace(hostNamespace)
@@ -140,9 +154,11 @@ func (w *window) allow(now time.Time) bool {
 	return w.count <= w.n
 }
 
-func (m *module) logger(log *slog.Logger) func(extism.LogLevel, string) {
+// logger writes what a plugin logs, except while it runs for a user: what it holds then is theirs, so nothing it
+// says reaches the server logs.
+func (m *module) logger(log *slog.Logger, st *callState) func(extism.LogLevel, string) {
 	return func(level extism.LogLevel, msg string) {
-		if !m.logLines.allow(time.Now()) {
+		if st.account != nil || !m.logLines.allow(time.Now()) {
 			return
 		}
 		if len(msg) > maxLogLine {

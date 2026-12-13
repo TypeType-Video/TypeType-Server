@@ -170,6 +170,9 @@ func (s *Server) youtubeBootstrap(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusBadRequest, "URL does not match stream endpoint", "provider_mismatch")
 		return
 	}
+	if s.acceptance.waits(id) && s.writeTrouble(w, r, id) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), sabrInfoTimeout)
 	defer cancel()
 	began := time.Now()
@@ -182,8 +185,7 @@ func (s *Server) youtubeBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.Log.Warn("bootstrap", "videoId", id, "err", err)
-		if rs := s.videoBlock(ctx, id, err); rs != nil {
-			s.writeBlocked(w, r, id, rs)
+		if s.writeRefusal(w, r, id, err) {
 			return
 		}
 		httpx.Error(w, r, http.StatusBadGateway, "SABR bootstrap metadata unavailable", "error")
@@ -200,8 +202,14 @@ func (s *Server) youtubeBootstrap(w http.ResponseWriter, r *http.Request) {
 	if m.Tags != nil {
 		resp.Tags = m.Tags
 	}
-	resp.IsLiveContent = m.IsLiveContent
+	resp.IsLiveContent = m.IsLiveContent || resp.IsLive
 	resp.SponsorBlockAvailable = false
+	if resp.IsLive && wantsLiveSabr(r) {
+		s.addLiveSabr(r.Context(), id, &resp)
+	}
+	if resp.IsLive && resp.HlsURL != "" {
+		resp.HlsURL = s.hlsPath(resp.HlsURL)
+	}
 	httpx.JSON(w, http.StatusOK, resp)
 }
 
@@ -314,10 +322,16 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		}
 		core, f := s.youtubeStreamCore(r.Context(), id, raw)
 		if f != nil {
+			if s.writeTrouble(w, r, id) {
+				return
+			}
 			httpx.Error(w, r, f.Status, f.Message, f.Code)
 			return
 		}
 		resp := *core
+		if segs, _, ok := s.sponsor.renewed.get(id); ok {
+			resp.SponsorBlockSegments, resp.SponsorBlockAvailable = segs, true
+		}
 		applyAudioContract(&resp)
 		if hidden(youtube.VideoItem{URL: raw, UploaderURL: resp.UploaderURL, UploaderName: resp.UploaderName}) {
 			httpx.Error(w, r, http.StatusForbidden, "Channel is blocked", "content_blocked")
@@ -350,6 +364,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			}
 			resp.VideoStreams, resp.VideoOnlyStreams, resp.AudioStreams, resp.DashMpdURL = []videoStream{}, []videoStream{}, []audioStream{}, ""
 		}
+		if resp.IsLive && wantsLiveSabr(r) {
+			s.addLiveSabr(r.Context(), id, &resp)
+		}
 		if resp.IsLive && resp.HlsURL != "" {
 			resp.HlsURL = s.hlsPath(resp.HlsURL)
 		}
@@ -361,8 +378,17 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 					return
 				}
 			}
+			if resp.restriction != nil && fromExit(resp.restriction) && s.acceptance.trouble() == youtubeOK && !s.exitServes(r.Context(), id) {
+				s.acceptance.exitRefused()
+			}
+			if resp.restriction != nil && fromExit(resp.restriction) && s.writeTrouble(w, r, id) {
+				return
+			}
 			if resp.restriction != nil {
 				s.writeBlocked(w, r, id, resp.restriction)
+				return
+			}
+			if s.writeTrouble(w, r, id) {
 				return
 			}
 			w.Header().Set("Retry-After", "15")
@@ -398,11 +424,10 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 			resp.StreamSegments = wt.Chapters
 		}
 		resp.Subtitles, resp.PreviewFrames = wt.Subtitles, wt.Frames
-		if wt.Live {
-			resp.StreamType, resp.IsLive, resp.IsLiveContent = "live_stream", true, true
-		} else if wt.LiveContent {
-			resp.IsLiveContent = true
-		}
+		resp.IsLiveContent = wt.LiveContent
+	}
+	if youtubeSaysLive(wt != nil && wt.Title != "", wt != nil && wt.Live, in) {
+		resp.StreamType, resp.IsLive, resp.IsLiveContent = "live_stream", true, true
 	}
 	if in != nil {
 		if resp.Title == "" {
@@ -413,6 +438,7 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		}
 		if !resp.IsLive {
 			resp.VideoOnlyStreams, resp.AudioStreams = sabrStreams(id, in)
+			resp.IsPostLive = in.PostLive
 		} else if in.HlsURL != "" {
 			resp.HlsURL, resp.HasLiveManifest = in.HlsURL, true
 		}

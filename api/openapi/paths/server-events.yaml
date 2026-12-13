@@ -1,5 +1,6 @@
 ServerEvents:
   get:
+    security: []
     tags: [metadata]
     summary: Stream server notices for every client
     description: |
@@ -32,6 +33,7 @@ ServerEvents:
 
 AdminServerNotice:
   post:
+    security: [{ bearerAuth: [] }]
     tags: [metadata]
     summary: Announce a restart, an update or a maintenance to every client
     requestBody:
@@ -49,6 +51,7 @@ AdminServerNotice:
       '401': { description: Missing or invalid token }
       '403': { description: Admin role required }
   delete:
+    security: [{ bearerAuth: [] }]
     tags: [metadata]
     summary: Drop the active server notice
     responses:

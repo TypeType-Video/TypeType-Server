@@ -16,12 +16,12 @@ import (
 )
 
 // youtubeStreamCore is the part of a YouTube video page that is the same for every viewer, kept as CachedStreamService
-// keeps it ("stream:v6:<url>", streamCacheTTL); the viewer's filters run on a copy afterwards.
+// keeps it ("stream:v7:<url>", streamCacheTTL); the viewer's filters run on a copy afterwards.
 func (s *Server) youtubeStreamCore(ctx context.Context, id, raw string) (*streamResponse, *extractFail) {
 	area := cacheArea[*streamResponse]{name: "stream", noBackoff: true, admit: func(r *streamResponse) admission {
 		return valid(streamCacheTTL(r, time.Now().Unix()))
 	}}
-	return publicCached(s, ctx, area, "stream:v6:"+raw, func(ctx context.Context) (*streamResponse, *extractFail) {
+	return publicCached(s, ctx, area, "stream:v7:"+raw, func(ctx context.Context) (*streamResponse, *extractFail) {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		began := time.Now()

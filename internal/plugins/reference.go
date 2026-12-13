@@ -21,12 +21,24 @@ var refFunctions = []refFunction{
 	{FnComments, FnComments, URLRequest{}, CommentPage{}},
 	{FnTrending, FnTrending, PageRequest{}, VideoPage{}},
 	{FnResolveURL, "optional", URLRequest{}, Resolved{}},
+	{FnPlayback, FnPlayback, PlaybackRequest{}, nil},
+	{FnSocketMessage, "a socket it opened", SocketMessage{}, nil},
+	{FnTimer, "a timer it set", TimerRequest{}, nil},
+}
+
+var refAccountHost = []refFunction{
+	{"tt_socket_open", "", SocketOpen{}, HostResult{}},
+	{"tt_socket_send", "", SocketSend{}, HostResult{}},
+	{"tt_socket_close", "", Handle{}, HostResult{}},
+	{"tt_timer_set", "", TimerSet{}, HostResult{}},
+	{"tt_timer_clear", "", Handle{}, HostResult{}},
 }
 
 var refTypes = []any{
 	Manifest{}, Network{}, Setting{}, Test{}, SearchRequest{}, URLRequest{}, PageRequest{}, SearchPage{}, VideoPage{},
 	VideoItem{}, ChannelItem{}, Video{}, Streams{}, StreamFile{}, Subtitle{}, Channel{}, CommentPage{}, Comment{},
-	Resolved{}, PluginReport{}, FetchRequest{}, FetchResponse{}, KVSet{},
+	Resolved{}, PluginReport{}, FetchRequest{}, FetchResponse{}, KVSet{}, Account{}, AccountRef{}, PlaybackRequest{},
+	PlaybackEvent{}, SocketMessage{}, TimerRequest{}, SocketOpen{}, SocketSend{}, TimerSet{}, Handle{}, HostResult{},
 }
 
 // Reference writes the protocol reference in Markdown from the types the server decodes, so the published
@@ -39,12 +51,23 @@ func Reference(w io.Writer) {
 		if f.in != nil {
 			in = refName(reflect.TypeOf(f.in))
 		}
-		fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", f.name, f.capability, in, refName(reflect.TypeOf(f.out)))
+		out := "ignored"
+		if f.out != nil {
+			out = refName(reflect.TypeOf(f.out))
+		}
+		fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", f.name, f.capability, in, out)
+	}
+	fmt.Fprint(w, "\n## Account host functions\n\nOnly while the plugin runs for a user, in namespace `"+hostNamespace+"`.\n\n")
+	fmt.Fprintln(w, "| Import | Input | Result |\n| --- | --- | --- |")
+	for _, f := range refAccountHost {
+		fmt.Fprintf(w, "| `%s` | %s | %s |\n", f.name, refName(reflect.TypeOf(f.in)), refName(reflect.TypeOf(f.out)))
 	}
 	fmt.Fprintln(w, "\n## Values")
 	values := [][2]string{
 		{"Capabilities", strings.Join(Capabilities, ", ")},
 		{"Setting types", strings.Join([]string{SettingString, SettingList, SettingBool}, ", ")},
+		{"Account setting types", strings.Join([]string{SettingString, SettingBool, SettingSecret}, ", ")},
+		{"Playback states", strings.Join([]string{StatePlaying, StatePaused, StateStopped}, ", ")},
 		{"Report codes", strings.Join([]string{ReportNotFound, ReportBlocked, ReportUnavailable, ReportBadInput, ReportUnsupported}, ", ")},
 		{"Stream file kinds", strings.Join([]string{FileMuxed, FileVideo, FileAudio}, ", ")},
 		{"Link kinds", strings.Join([]string{KindVideo, KindChannel, KindUnknown}, ", ")},
@@ -69,7 +92,19 @@ func Reference(w io.Writer) {
 		{"Store writes", fmt.Sprintf("%d per minute", kvWritesPerMin)},
 		{"Hosts per network list", fmt.Sprint(maxHosts)},
 		{"Settings", fmt.Sprint(maxSettings)},
+		{"Account fields", fmt.Sprint(maxAccountFields)},
 		{"Manifest tests", fmt.Sprint(maxTests)},
+		{"Sockets per user", fmt.Sprint(maxSocketsPerUser)},
+		{"Sockets per plugin", fmt.Sprint(maxSocketsPerPlugin)},
+		{"Socket message sent", fmt.Sprintf("%d KiB", maxSendFrame>>10)},
+		{"Socket message delivered", fmt.Sprintf("%d KiB, larger ones arrive as tooLarge", maxSocketFrame>>10)},
+		{"Socket messages", fmt.Sprintf("%d received and %d sent per minute", framesPerMinute, sendsPerMinute)},
+		{"Socket reopen", fmt.Sprintf("%s after the far end drops one, doubling up to %d min while they keep dropping", refDuration(reopenBase), reopenMax/time.Minute)},
+		{"Timers per user", fmt.Sprint(maxTimers)},
+		{"Timer delay", fmt.Sprintf("%s to %d min", refDuration(minTimerDelay), maxTimerDelay/time.Minute)},
+		{"Playback reminder", fmt.Sprintf("every %d min while nothing changes", resendEvery/time.Minute)},
+		{"Stopped after silence", fmt.Sprintf("%d min", stopAfter/time.Minute)},
+		{"Session idle", fmt.Sprintf("%d min", sessionIdle/time.Minute)},
 	}
 	for _, l := range limits {
 		fmt.Fprintf(w, "| %s | %s |\n", l[0], l[1])
@@ -114,6 +149,8 @@ func refName(t reflect.Type) string {
 		return "string"
 	case reflect.Bool:
 		return "boolean"
+	case reflect.Float32, reflect.Float64:
+		return "number"
 	case reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint32:
 		return "integer"
 	case reflect.Slice:

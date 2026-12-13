@@ -178,6 +178,15 @@ metadata_refreshed_at = $11::bigint WHERE user_id = $1 AND `+st.url+` = $2`, use
 	}
 }
 
+// describeSaved fills in a video just saved by its URL alone. The list repairs wait five minutes between two runs, which
+// would leave the video without a title until then.
+func (s *Server) describeSaved(user, videoURL string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	resolved, _ := s.resolveMetadata(ctx, []string{videoURL})
+	s.applyMetadata(ctx, user, resolved)
+}
+
 // avatarWarmup is SubscriptionAvatarWarmupService: subscriptions listed without an avatar get it from their channel
 // page, eight per listing, two lookups at a time, a failed channel left alone for 15 minutes.
 type avatarWarmup struct {
@@ -230,7 +239,7 @@ func (s *Server) warmAvatar(user, channel string) {
 	defer cancel()
 	r, _ := http.NewRequestWithContext(ctx, "GET", "/channel?url="+url.QueryEscape(channel), nil)
 	c := &captured{header: http.Header{}}
-	s.channelPage(c, r, channel, "")
+	s.channelPage(c, r, channel, "", "")
 	var ch struct {
 		AvatarURL string `json:"avatarUrl"`
 	}

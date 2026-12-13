@@ -110,6 +110,13 @@ func (rf *refusals) accepted() {
 	rf.mu.Unlock()
 }
 
+// refuseResume tells the server's own trouble first: starting the video over would be refused as well.
+func (s *Server) refuseResume(w http.ResponseWriter, r *http.Request, videoID string, retry time.Duration) {
+	if !s.writeTrouble(w, r, videoID) {
+		resumeRefused(w, r, retry)
+	}
+}
+
 // resumeRefused answers a resume YouTube refuses: retryable after Retry-After, and the start of the video still
 // plays, so clients can offer to start over.
 func resumeRefused(w http.ResponseWriter, r *http.Request, retry time.Duration) {

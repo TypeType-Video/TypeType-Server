@@ -242,6 +242,24 @@ func published(v youtube.VideoItem) *int64 {
 
 func (p *focusProfile) withinArchive(at *int64) bool { return at == nil || *at >= p.archiveCutoff }
 
+// listedInArchive is withinArchive for an exact date: a card only says "2 weeks ago" until the 21st day, so the channel
+// page lists an 18 day old video in a 15 day window, and what it lists must play.
+func (p *focusProfile) listedInArchive(at *int64) bool {
+	if p.withinArchive(at) {
+		return true
+	}
+	age := int(int64(p.archiveDays) + (p.archiveCutoff-*at)/dayMs)
+	switch {
+	case age >= 365:
+		age -= age % 365
+	case age >= 30:
+		age -= age % 30
+	case age >= 14:
+		age -= age % 7
+	}
+	return age <= p.archiveDays
+}
+
 func (p *focusProfile) keepsFeedVideo(v youtube.VideoItem) bool {
 	switch {
 	case p.isEntertainment(v.UploaderURL):
@@ -277,7 +295,7 @@ func (p *focusProfile) playbackBlock(uploader string, at *int64) map[string]any 
 	case uploader == "":
 		return body("Focus mode restricts videos outside your study group", "focus_channel_blocked")
 	case p.isEntertainment(uploader):
-		if p.withinArchive(at) {
+		if p.listedInArchive(at) {
 			return nil
 		}
 		return body("Hidden by Focus mode", "focus_entertainment_blocked")
