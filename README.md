@@ -1,18 +1,17 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/TypeType-Video/TypeType/main/assets/banner.svg" alt="TypeType" width="100%">
-  <h1>TypeType Server Go</h1>
-  <p>The Go rewrite of the TypeType backend: extraction, API, and private user data.</p>
+  <h1>TypeType Server</h1>
+  <p>The TypeType server: extraction, API, and private user data.</p>
 </div>
 
 You want to know the current position of TypeType about AI ? Go check [this](https://github.com/TypeType-Video/TypeType/blob/dev/AI_TRANSPARENCY.md).
 
 > [!NOTE]
-> This server is in beta. New TypeType installs use it by default, and it will replace
-> [TypeType-Server](https://github.com/TypeType-Video/TypeType-Server) completely.
-> If your instance still runs the Kotlin server, I recommend starting the migration now:
-> [switch to the Go server](https://typetype-video.github.io/Docs-TypeType/self-hosting/go-server#install).
+> This is the server every TypeType instance should run. It replaces the Kotlin one, now archived in
+> [TypeType-Server-Kotlin](https://github.com/TypeType-Video/TypeType-Server-Kotlin). Coming from it? Follow
+> [Migrate to the Go server](https://typetype-video.github.io/Docs-TypeType/self-hosting/migrate-to-go).
 
-TypeType-Server-Go is a Go port of the Kotlin/Ktor server behind TypeType. It serves the same HTTP API, routes, and
+TypeType-Server is a Go port of the Kotlin/Ktor server it replaces. It serves the same HTTP API, routes, and
 JSON, reads the same environment variables, and uses the same PostgreSQL schema and Dragonfly keys, so the web, Android
 and TV clients talk to it unchanged. It ships as one static binary with no C, in a distroless image.
 
@@ -42,15 +41,15 @@ download execution in [TypeType-Downloader](https://github.com/TypeType-Video/Ty
 
 ## API contract
 
-The server answers the contract of [TypeType-Server](https://github.com/TypeType-Video/TypeType-Server); its OpenAPI
-files are vendored under [`api/`](api/) and every route of the Kotlin server is in the router.
+The server answers the contract of [TypeType-Server-Kotlin](https://github.com/TypeType-Video/TypeType-Server-Kotlin);
+its OpenAPI files are vendored under [`api/`](api/) and every route of the Kotlin server is in the router.
 
 ## Development
 
 Requirements:
 
 - Go 1.27
-- PostgreSQL and Dragonfly, for example from the TypeType-Server compose file
+- PostgreSQL and Dragonfly, for example from the [central stack](https://github.com/TypeType-Video/TypeType)
 
 ```sh
 go build -o bin/typetype-server ./cmd/typetype-server
@@ -72,4 +71,4 @@ Bug reports and feature requests belong in the [central issue tracker](https://g
 
 ## License
 
-TypeType-Server-Go is licensed under [AGPL-3.0](LICENSE).
+TypeType-Server is licensed under [AGPL-3.0](LICENSE).
