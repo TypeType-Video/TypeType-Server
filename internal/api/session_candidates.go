@@ -45,9 +45,11 @@ func (a *acceptance) renewDue(video string) {
 		defer a.running.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		if !a.replace(ctx, "identity_due", video, refusedAt{}) {
-			a.dueUntil.Store(time.Now().Add(dueRest).UnixMilli())
+		if a.replace(ctx, "identity_due", video, refusedAt{}) {
+			a.accepted()
+			return
 		}
+		a.dueUntil.Store(time.Now().Add(dueRest).UnixMilli())
 	}()
 }
 

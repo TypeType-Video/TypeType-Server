@@ -37,6 +37,12 @@ func (b *blocks) get(id string) (*youtube.Restriction, bool) {
 	return v.rs, true
 }
 
+func (b *blocks) clear() {
+	b.mu.Lock()
+	clear(b.m)
+	b.mu.Unlock()
+}
+
 func (b *blocks) put(id string, rs *youtube.Restriction) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -52,19 +58,23 @@ func (b *blocks) put(id string, rs *youtube.Restriction) {
 // videoBlock tells a video YouTube refuses to everyone from a session YouTube refuses: nil when err is no refusal of
 // the video itself. Age, membership, privacy, payment and lives not started belong to the video. "Video unavailable"
 // is also what YouTube answers a MWEB session it no longer serves, for videos the web player still plays (#471), so
-// it counts only when the web player says the same. A bot check is never the video's.
+// it counts only when the web player says the same. A bot check is never the video's. The web player goes out through
+// the same exit, so neither is believed while YouTube refuses the server.
 func (s *Server) videoBlock(ctx context.Context, id string, err error) *youtube.Restriction {
-	var ref *sabr.Refusal
-	if !errors.As(err, &ref) {
+	rs := refusalOf(err)
+	if rs == nil {
 		return nil
 	}
-	rs := youtube.CheckPlayability(ref.PlayabilityStatus())
-	if rs == nil || rs.Code == "provider_access_blocked" {
+	if rs.Code == providerBlockedErr {
+		s.acceptance.suspect()
 		return nil
 	}
-	if rs.Code != "content_unavailable" && rs.Code != "geographic_restriction" {
+	if !fromExit(rs) {
 		s.blocks.put(id, rs)
 		return rs
+	}
+	if s.acceptance.trouble() != youtubeOK {
+		return nil
 	}
 	if v, ok := s.blocks.get(id); ok {
 		return v
@@ -73,11 +83,25 @@ func (s *Server) videoBlock(ctx context.Context, id string, err error) *youtube.
 	if werr != nil {
 		return nil
 	}
-	if web != nil && web.Code == "provider_access_blocked" {
-		web = nil
+	if web == nil || web.Code == providerBlockedErr {
+		s.acceptance.suspect()
+		s.blocks.put(id, nil)
+		return nil
+	}
+	if fromExit(web) && !s.exitServes(ctx, id) {
+		s.acceptance.exitRefused()
+		return nil
 	}
 	s.blocks.put(id, web)
 	return web
+}
+
+func refusalOf(err error) *youtube.Restriction {
+	var ref *sabr.Refusal
+	if !errors.As(err, &ref) {
+		return nil
+	}
+	return youtube.CheckPlayability(ref.PlayabilityStatus())
 }
 
 // blockedBody is the error body of a video YouTube refuses to everyone: the restriction, the video on YouTube, and

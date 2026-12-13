@@ -170,6 +170,9 @@ func (s *Server) youtubeBootstrap(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusBadRequest, "URL does not match stream endpoint", "provider_mismatch")
 		return
 	}
+	if s.acceptance.waits(id) && s.writeTrouble(w, r, id) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), sabrInfoTimeout)
 	defer cancel()
 	began := time.Now()
@@ -182,8 +185,7 @@ func (s *Server) youtubeBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.Log.Warn("bootstrap", "videoId", id, "err", err)
-		if rs := s.videoBlock(ctx, id, err); rs != nil {
-			s.writeBlocked(w, r, id, rs)
+		if s.writeRefusal(w, r, id, err) {
 			return
 		}
 		httpx.Error(w, r, http.StatusBadGateway, "SABR bootstrap metadata unavailable", "error")
@@ -320,6 +322,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		}
 		core, f := s.youtubeStreamCore(r.Context(), id, raw)
 		if f != nil {
+			if s.writeTrouble(w, r, id) {
+				return
+			}
 			httpx.Error(w, r, f.Status, f.Message, f.Code)
 			return
 		}
@@ -370,8 +375,17 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 					return
 				}
 			}
+			if resp.restriction != nil && fromExit(resp.restriction) && s.acceptance.trouble() == youtubeOK && !s.exitServes(r.Context(), id) {
+				s.acceptance.exitRefused()
+			}
+			if resp.restriction != nil && fromExit(resp.restriction) && s.writeTrouble(w, r, id) {
+				return
+			}
 			if resp.restriction != nil {
 				s.writeBlocked(w, r, id, resp.restriction)
+				return
+			}
+			if s.writeTrouble(w, r, id) {
 				return
 			}
 			w.Header().Set("Retry-After", "15")

@@ -312,6 +312,9 @@ func (s *Server) sabrMedia(isInit bool) http.HandlerFunc {
 			return
 		}
 		if kind, _ := ss.Failure(); kind != "" {
+			if kind != sabr.FailContentMissing && s.writeTrouble(w, r, ss.VideoID) {
+				return
+			}
 			sabrFailure(w, r, kind)
 			return
 		}

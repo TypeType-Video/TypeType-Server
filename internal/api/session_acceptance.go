@@ -24,12 +24,17 @@ type acceptance struct {
 	probe     func(ctx context.Context, videoID string, atMs int64, candidate string) bool
 	candidate func(ctx context.Context) (string, error)
 	promote   func(ctx context.Context, generation string) error
+	health    *youtubeHealth
+	memory    *exitMemory
 	running   atomic.Bool
+	repairing atomic.Bool
+	proven    atomic.Bool
 	restUntil atomic.Int64
 	dueUntil  atomic.Int64
 	mu        sync.Mutex
 	lastVideo string
 	checked   string
+	probedAt  time.Time
 }
 
 // refusedAt is the video and position YouTube refused, checked with the last video played.
@@ -40,6 +45,8 @@ type refusedAt struct {
 
 const (
 	acceptanceRest = 2 * time.Minute
+	// repairedRest lets the sessions opened before a repair fail without starting another one.
+	repairedRest = 20 * time.Second
 	// dueRest spaces the renewals that found no candidate: the session in use still plays, and every candidate is a
 	// new identity YouTube counts against the exit.
 	dueRest = 10 * time.Minute
@@ -50,7 +57,14 @@ const (
 )
 
 func (s *Server) startAcceptance() {
-	a := &acceptance{s: s, rotation: newEgressRotation(s), tries: 30, gap: 2 * time.Second}
+	a := &acceptance{s: s, rotation: newEgressRotation(s), tries: 30, gap: 2 * time.Second, memory: &exitMemory{db: s.DB}}
+	a.health = newYoutubeHealth(func(state youtubeState) {
+		if state != youtubeOK {
+			s.blocks.clear()
+		}
+		s.notices.youtubeChanged(state)
+		s.Log.Warn("youtube_health", "state", state)
+	})
 	a.probe = a.accepts
 	a.candidate = func(ctx context.Context) (string, error) { return s.Sabr.Token().Candidate(ctx) }
 	a.promote = func(ctx context.Context, g string) error { return s.Sabr.Token().Promote(ctx, g) }
@@ -66,11 +80,7 @@ func (s *Server) startAcceptance() {
 		}
 		a.onHold(reason, refusedAt{videoID, atMs})
 	})
-	go func() {
-		for range time.Tick(time.Minute) {
-			a.watchOnce()
-		}
-	}()
+	go a.watch()
 }
 
 func atoiBounded(v string, lo, hi int) (int, bool) {
@@ -90,25 +100,36 @@ func (a *acceptance) played(videoID string) {
 	a.mu.Unlock()
 }
 
-// onHold starts one recovery; signals during one are dropped, and so are those within two minutes after a session
-// was replaced or the exit moved. After a session was kept they are not: a refusal right after means the check
-// was wrong, as when the exit goes on hold one video after another.
-func (a *acceptance) onHold(reason string, refused refusedAt) {
+// onHold starts one recovery; signals during one are dropped, and so are those within a rest after a session
+// was replaced or the exit moved, longer when nothing passed. After a session was kept they are not: a refusal right
+// after means the check was wrong, as when the exit goes on hold one video after another.
+func (a *acceptance) onHold(reason string, refused refusedAt) bool {
 	if time.Now().UnixMilli() < a.restUntil.Load() || !a.running.CompareAndSwap(false, true) {
-		return
+		return false
 	}
+	a.repairing.Store(true)
 	a.mu.Lock()
 	last := a.lastVideo
 	a.mu.Unlock()
 	if last == "" {
 		last = refused.videoID
 	}
+	if last == "" {
+		last = referenceVideo
+	}
 	go func() {
 		defer a.running.Store(false)
-		if !a.recover(reason, last, refused) {
-			a.restUntil.Store(time.Now().Add(acceptanceRest).UnixMilli())
+		defer a.repairing.Store(false)
+		if a.recover(reason, last, refused) {
+			return
 		}
+		rest := acceptanceRest
+		if a.health != nil && a.health.get() == youtubeOK {
+			rest = repairedRest
+		}
+		a.restUntil.Store(time.Now().Add(rest).UnixMilli())
 	}()
+	return true
 }
 
 // passes checks the last video played, which tells the exit from a video unplayable for its own reasons, and the
@@ -127,36 +148,63 @@ func (a *acceptance) passes(ctx context.Context, last string, refused refusedAt,
 	return a.probe(ctx, refused.videoID, at, candidate)
 }
 
-// recover reports whether the session was kept.
+// recover reports whether the session was kept. An exit YouTube refuses even without a session is left at once: every
+// candidate would be refused through it. One never accepted since the server started gets fewer candidates than one
+// that worked: another exit is the likelier repair.
 func (a *acceptance) recover(reason, last string, refused refusedAt) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	if a.passes(ctx, last, refused, "") {
 		a.s.Log.Info("youtube_session kept", "reason", reason, "refusedVideo", refused.videoID, "atMs", refused.atMs)
-		a.s.refusals.accepted()
+		a.accepted()
 		return true
 	}
-	if a.replace(ctx, reason, last, refused) {
-		a.s.refusals.accepted()
+	a.health.set(youtubeRecovering)
+	dead, moves := !a.s.exitServes(ctx, ""), a.rotation != nil && a.rotation.ready()
+	tries := a.tries
+	switch {
+	case dead && moves:
+		tries = 0
+	case dead || moves && !a.proven.Load():
+		tries = min(tries, exitCandidates)
+	}
+	if a.hunt(ctx, reason, last, refused, tries) {
+		a.accepted()
 		return false
 	}
 	if a.rotation != nil {
 		ok := a.rotation.rotate(ctx, reason, last)
 		a.s.Log.Warn("youtube_session exit asked", "reason", reason, "accepted", ok)
 		if ok {
-			a.s.refusals.accepted()
+			a.accepted()
+			return false
 		}
 	}
+	if a.probe(ctx, last, checkAtMs, "") {
+		a.accepted()
+		return false
+	}
+	a.health.set(youtubeBlocked)
 	return false
+}
+
+func (a *acceptance) accepted() {
+	a.proven.Store(true)
+	a.health.set(youtubeOK)
+	a.s.refusals.accepted()
 }
 
 // accepts is SabrEgressExitCheck: a session opened two minutes into the video, with the lightest H.264 video, is
 // accepted (protection 1 with a request answered) or not (on hold, refused, or nothing within 10 s). YouTube
 // serves the start of a video even to a session on hold, so only a start away from zero tells. The playback info is
-// fresh, from the candidate session when one is given: a cached one may come from a session already replaced.
+// fresh, from the candidate session when one is given: a cached one may come from a session already replaced. A video
+// the player refuses may have been removed since it was played, so the reference video then decides.
 func (a *acceptance) accepts(ctx context.Context, videoID string, atMs int64, candidate string) bool {
 	info, err := a.s.Sabr.Token().Fresh(ctx, videoID, candidate)
 	if err != nil {
+		if refusalOf(err) != nil && videoID != referenceVideo {
+			return a.accepts(ctx, referenceVideo, checkAtMs, candidate)
+		}
 		return false
 	}
 	audio := info.SelectAudio(0, "")
@@ -187,39 +235,4 @@ func (a *acceptance) accepts(ctx context.Context, videoID string, atMs int64, ca
 		time.Sleep(250 * time.Millisecond)
 	}
 	return false
-}
-
-// watchOnce checks a token session the first time it is seen, with the last video played, and starts a renewal
-// when the token service says its identity nears the hourly player limit.
-func (a *acceptance) watchOnce() {
-	a.mu.Lock()
-	video, checked := a.lastVideo, a.checked
-	a.mu.Unlock()
-	if video == "" || a.running.Load() {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	st, err := a.s.Sabr.Token().State(ctx, video, false)
-	g := st.Generation
-	if err != nil || g == "" {
-		return
-	}
-	if st.RenewalDue {
-		a.renewDue(video)
-		return
-	}
-	if g == checked {
-		return
-	}
-	a.mu.Lock()
-	a.checked = g
-	a.mu.Unlock()
-	ok := a.probe(ctx, video, checkAtMs, "")
-	a.s.Log.Info("youtube_session checked", "generation", g, "accepted", ok)
-	if !ok {
-		a.onHold("session_check", refusedAt{})
-		return
-	}
-	a.s.refusals.accepted()
 }
