@@ -39,6 +39,8 @@ type pending struct {
 	init bool
 	skip bool
 	live bool
+
+	marker markerHider
 }
 
 type roundResult struct {
@@ -426,6 +428,9 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 			}
 			if _, err := io.ReadFull(r, buf[len(buf):len(buf)+n]); err != nil {
 				return err
+			}
+			if !p.init && p.t.f.isH264() {
+				p.marker.hide(buf[:len(buf)+n])
 			}
 			if !p.live {
 				p.seg.data = buf[:len(buf)+n]
