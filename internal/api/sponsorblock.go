@@ -21,6 +21,7 @@ type sponsorSegment struct {
 	EndTime   float64 `json:"endTime"`
 	Category  string  `json:"category"`
 	Action    string  `json:"action"`
+	UUID      string  `json:"uuid,omitempty"`
 }
 
 type sponsorResult struct {
@@ -44,18 +45,20 @@ var sponsorCategories = `["sponsor","intro","outro","interaction","poi_highlight
 type sponsorBlock struct {
 	cache  *cache.Cache
 	client *http.Client
+	api    string
 	mu     sync.Mutex
 	until  time.Time
 	log    *slog.Logger
+
+	renewed sponsorRenewals
 }
 
 func newSponsorBlock(c *cache.Cache, log *slog.Logger) *sponsorBlock {
-	return &sponsorBlock{cache: c, client: &http.Client{Timeout: sponsorTimeout}, log: log}
+	return &sponsorBlock{cache: c, client: &http.Client{Timeout: sponsorTimeout}, api: sponsorAPI, log: log}
 }
 
 func (sb *sponsorBlock) segments(ctx context.Context, id string) sponsorResult {
-	key := "go:sponsorblock:" + id
-	if v, ok, _ := sb.cache.Get(ctx, key); ok {
+	if v, ok, _ := sb.cache.Get(ctx, sponsorKey(id)); ok {
 		var segs []sponsorSegment
 		if json.Unmarshal([]byte(v), &segs) == nil {
 			return sponsorResult{segments: segs, available: true}
@@ -82,9 +85,7 @@ func (sb *sponsorBlock) segments(ctx context.Context, id string) sponsorResult {
 			done <- sponsorResult{segments: []sponsorSegment{}}
 			return
 		}
-		if b, err := json.Marshal(segs); err == nil {
-			sb.cache.Set(bg, key, string(b), sponsorTTL)
-		}
+		sb.remember(bg, id, segs)
 		done <- sponsorResult{segments: segs, available: true}
 	}()
 	select {
@@ -97,9 +98,17 @@ func (sb *sponsorBlock) segments(ctx context.Context, id string) sponsorResult {
 	}
 }
 
+func sponsorKey(id string) string { return "go:sponsorblock:v2:" + id }
+
+func (sb *sponsorBlock) remember(ctx context.Context, id string, segs []sponsorSegment) {
+	if b, err := json.Marshal(segs); err == nil {
+		sb.cache.Set(ctx, sponsorKey(id), string(b), sponsorTTL)
+	}
+}
+
 func (sb *sponsorBlock) fetch(ctx context.Context, id string) ([]sponsorSegment, error) {
 	sum := sha256.Sum256([]byte(id))
-	u := sponsorAPI + "skipSegments/" + hex.EncodeToString(sum[:])[:4] + "?categories=" + url.QueryEscape(sponsorCategories) +
+	u := sb.api + "skipSegments/" + hex.EncodeToString(sum[:])[:4] + "?categories=" + url.QueryEscape(sponsorCategories) +
 		"&actionTypes=" + url.QueryEscape(`["skip","poi"]`) + "&userAgent=Mozilla/5.0"
 	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 	res, err := sb.client.Do(req)
@@ -120,6 +129,7 @@ func (sb *sponsorBlock) fetch(ctx context.Context, id string) ([]sponsorSegment,
 			Segment  []float64 `json:"segment"`
 			Category string    `json:"category"`
 			Action   string    `json:"actionType"`
+			UUID     string    `json:"UUID"`
 		} `json:"segments"`
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
@@ -137,7 +147,8 @@ func (sb *sponsorBlock) fetch(ctx context.Context, id string) ([]sponsorSegment,
 			if len(s.Segment) < 2 {
 				continue
 			}
-			segs = append(segs, sponsorSegment{StartTime: s.Segment[0] * 1000, EndTime: s.Segment[1] * 1000, Category: s.Category, Action: s.Action})
+			segs = append(segs, sponsorSegment{StartTime: s.Segment[0] * 1000, EndTime: s.Segment[1] * 1000, Category: s.Category,
+				Action: s.Action, UUID: s.UUID})
 		}
 	}
 	return segs, nil

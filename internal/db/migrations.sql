@@ -750,3 +750,8 @@ CREATE TABLE IF NOT EXISTS youtube_exit (
     accepted_exit TEXT NOT NULL,
     updated_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sponsorblock_identities (
+    user_id TEXT PRIMARY KEY,
+    private_id TEXT NOT NULL,
+    updated_at BIGINT NOT NULL
+);
