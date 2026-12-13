@@ -100,6 +100,24 @@ func TestNothingLeftToTryIsBlockedUntilASessionPasses(t *testing.T) {
 	}
 }
 
+func TestARefusedResumeTellsTheServersTroubleFirst(t *testing.T) {
+	s, _ := healthServer(&fakeChecks{}, &webPlayer{})
+	code := func() any {
+		w := httptest.NewRecorder()
+		s.refuseResume(w, httptest.NewRequest("POST", "/", nil), "v1", time.Second)
+		var body map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		return body["code"]
+	}
+	if got := code(); got != "resume_refused" {
+		t.Fatalf("answered %v while YouTube plays", got)
+	}
+	s.acceptance.health.set(youtubeBlocked)
+	if got := code(); got != providerBlockedErr {
+		t.Fatalf("answered %v while the exit is refused", got)
+	}
+}
+
 func TestARefusedVideoWaitsForTheRepairOnly(t *testing.T) {
 	s, _ := healthServer(&fakeChecks{verdicts: []map[string]bool{{}}}, &webPlayer{status: abroad})
 	a := s.acceptance

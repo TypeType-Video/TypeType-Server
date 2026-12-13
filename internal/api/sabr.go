@@ -131,7 +131,7 @@ func (s *Server) respondPrepared(w http.ResponseWriter, r *http.Request, ss *sab
 			return
 		}
 		if kind == sabr.FailUpstreamRefused && start > 0 && !ss.RunningLive() {
-			resumeRefused(w, r, s.refusals.refused(ss.VideoID, time.Now()))
+			s.refuseResume(w, r, ss.VideoID, s.refusals.refused(ss.VideoID, time.Now()))
 			return
 		}
 		if rs, _ := s.blocks.get(ss.VideoID); kind == sabr.FailVideoBlocked && rs != nil {
@@ -202,7 +202,7 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 	if start > 0 {
 		if left := s.refusals.wait(videoID, time.Now()); left > 0 {
 			s.Log.Info("sabr_resume_waits", "videoId", videoID, "startMs", start, "retryMs", left.Milliseconds())
-			resumeRefused(w, r, left)
+			s.refuseResume(w, r, videoID, left)
 			return
 		}
 	}
