@@ -28,16 +28,17 @@ type noticeHub struct {
 	bootID  string
 	mu      sync.Mutex
 	current *serverNotice
+	youtube youtubeState
 	subs    map[chan serverEvent]struct{}
 	closed  bool
 }
 
 func newNoticeHub() *noticeHub {
-	return &noticeHub{bootID: auth.UUID(), subs: map[chan serverEvent]struct{}{}}
+	return &noticeHub{bootID: auth.UUID(), youtube: youtubeOK, subs: map[chan serverEvent]struct{}{}}
 }
 
 func (h *noticeHub) hello() []byte {
-	b, _ := json.Marshal(map[string]any{"bootId": h.bootID, "notice": h.current})
+	b, _ := json.Marshal(map[string]any{"bootId": h.bootID, "notice": h.current, "youtube": h.youtube})
 	return b
 }
 
@@ -97,6 +98,15 @@ func (h *noticeHub) clear() {
 	h.mu.Lock()
 	h.current = nil
 	h.emitLocked(serverEvent{"clear", []byte("{}")})
+	h.mu.Unlock()
+}
+
+// youtubeChanged tells every viewer whether YouTube plays through this server, so a waiting player starts at once.
+func (h *noticeHub) youtubeChanged(state youtubeState) {
+	b, _ := json.Marshal(map[string]youtubeState{"state": state})
+	h.mu.Lock()
+	h.youtube = state
+	h.emitLocked(serverEvent{"youtube", b})
 	h.mu.Unlock()
 }
 

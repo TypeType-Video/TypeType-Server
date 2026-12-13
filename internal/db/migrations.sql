@@ -744,3 +744,9 @@ CREATE TABLE IF NOT EXISTS disliked_videos (
     disliked_at BIGINT NOT NULL,
     CONSTRAINT pk_disliked_videos PRIMARY KEY (user_id, video_url)
 );
+CREATE TABLE IF NOT EXISTS youtube_exit (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    last_video TEXT NOT NULL,
+    accepted_exit TEXT NOT NULL,
+    updated_at BIGINT NOT NULL
+);
