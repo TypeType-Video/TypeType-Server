@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -147,7 +148,34 @@ func (e *egressRotation) move(ctx context.Context, server string) moveResult {
 	return moveUp
 }
 
+// rotationRest spaces the rotations: every viewer shares the exit.
+const rotationRest = 10 * time.Minute
+
+func (e *egressRotation) ready() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return time.Since(e.rotatedAt) >= rotationRest
+}
+
+// restore gives back the exit YouTube accepted before the server stopped; the first rotation tries it first.
+func (e *egressRotation) restore(server string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.accepted == "" && slices.Contains(e.servers, server) {
+		e.accepted = server
+	}
+}
+
+func (e *egressRotation) lastAccepted() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.accepted
+}
+
 func (e *egressRotation) candidate() string {
+	if a := e.accepted; a != "" && a != e.current && !e.unknown[a] && time.Since(e.refused[a]) >= time.Hour {
+		return a
+	}
 	var known, others, fresh []string
 	for _, n := range e.servers {
 		if !e.unknown[n] {
@@ -185,7 +213,7 @@ func (e *egressRotation) candidate() string {
 func (e *egressRotation) rotate(ctx context.Context, reason, videoID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if time.Since(e.rotatedAt) < 10*time.Minute {
+	if time.Since(e.rotatedAt) < rotationRest {
 		return false
 	}
 	e.rotatedAt = time.Now()
