@@ -15,16 +15,19 @@ import (
 	"typetype.dev/server/internal/store"
 )
 
-func fakeReturnYoutubeDislike(t *testing.T, status int, body string) (*returnYoutubeDislike, *atomic.Int32) {
+func fakeReturnYoutubeDislike(t *testing.T, status int, body string) (string, *atomic.Int32) {
 	t.Helper()
 	var asked atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
+		if r.URL.Path != "/votes" || r.URL.Query().Get("videoId") == "" {
+			t.Errorf("asked %s", r.URL)
+		}
 		w.WriteHeader(status)
 		io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	return &returnYoutubeDislike{client: srv.Client(), api: srv.URL + "/votes?videoId=", log: slog.New(slog.DiscardHandler)}, &asked
+	return srv.URL, &asked
 }
 
 func TestDislikeEstimateIsRead(t *testing.T) {
@@ -40,8 +43,9 @@ func TestDislikeEstimateIsRead(t *testing.T) {
 		{http.StatusOK, `<html>`, unknownDislikes, true},
 		{http.StatusBadGateway, ``, unknownDislikes, true},
 	} {
-		d, _ := fakeReturnYoutubeDislike(t, c.status, c.body)
-		if n, err := d.fetch(context.Background(), "labvideo001"); n != c.want || (err != nil) != c.fails {
+		api, _ := fakeReturnYoutubeDislike(t, c.status, c.body)
+		d := newReturnYoutubeDislike(nil, slog.New(slog.DiscardHandler))
+		if n, err := d.fetch(context.Background(), api, "labvideo001"); n != c.want || (err != nil) != c.fails {
 			t.Errorf("%d %q: got %d, %v", c.status, c.body, n, err)
 		}
 	}
@@ -65,12 +69,12 @@ func TestDislikesAreAskedOnlyWhenTurnedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	d, asked := fakeReturnYoutubeDislike(t, http.StatusOK, `{"dislikes":42}`)
-	d.cache = c
-	s := &Server{Admin: store.NewAdmin(pool), ryd: d}
+	chosen, asked := fakeReturnYoutubeDislike(t, http.StatusOK, `{"dislikes":42}`)
+	s := &Server{Admin: store.NewAdmin(pool), ryd: newReturnYoutubeDislike(c, slog.New(slog.DiscardHandler))}
 	id := "t" + contentPlaybackNonce()
 
 	off := store.DefaultAdminSettings()
+	off.ReturnYoutubeDislikeURL = &chosen
 	if _, err := s.Admin.Upsert(ctx, off); err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +87,9 @@ func TestDislikesAreAskedOnlyWhenTurnedOn(t *testing.T) {
 	if _, err := s.Admin.Upsert(ctx, on); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Admin.Upsert(ctx, off) })
-	if st, err := store.NewAdmin(pool).Get(ctx); err != nil || !st.ReturnYoutubeDislikeEnabled {
-		t.Fatalf("the switch was not saved: %v", err)
+	t.Cleanup(func() { s.Admin.Upsert(ctx, store.DefaultAdminSettings()) })
+	if st, err := store.NewAdmin(pool).Get(ctx); err != nil || !st.ReturnYoutubeDislikeEnabled || st.ReturnYoutubeDislikeURL == nil || *st.ReturnYoutubeDislikeURL != chosen {
+		t.Fatalf("the settings were not saved: %v", err)
 	}
 	for range 2 {
 		if n := s.youtubeDislikes(ctx, id)(); n != 42 {
@@ -97,8 +101,10 @@ func TestDislikesAreAskedOnlyWhenTurnedOn(t *testing.T) {
 	}
 
 	refusing, refused := fakeReturnYoutubeDislike(t, http.StatusTooManyRequests, "")
-	refusing.cache = c
-	s.ryd = refusing
+	on.ReturnYoutubeDislikeURL = &refusing
+	if _, err := s.Admin.Upsert(ctx, on); err != nil {
+		t.Fatal(err)
+	}
 	for _, other := range []string{id + "a", id + "b"} {
 		if n := s.youtubeDislikes(ctx, other)(); n != unknownDislikes {
 			t.Fatalf("refused: %d dislikes", n)

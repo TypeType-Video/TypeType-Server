@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	rydAPI          = "https://returnyoutubedislikeapi.com/votes?videoId="
+	rydAPI          = "https://returnyoutubedislikeapi.com"
 	rydWait         = 1500 * time.Millisecond
 	rydTimeout      = 10 * time.Second
 	rydTTL          = 24 * time.Hour
@@ -31,24 +31,28 @@ var errRydOverused = errors.New("return youtube dislike: too many requests")
 type returnYoutubeDislike struct {
 	cache  *cache.Cache
 	client *http.Client
-	api    string
 	mu     sync.Mutex
-	until  time.Time
+	until  map[string]time.Time
 	log    *slog.Logger
 }
 
 func newReturnYoutubeDislike(c *cache.Cache, log *slog.Logger) *returnYoutubeDislike {
-	return &returnYoutubeDislike{cache: c, client: &http.Client{Timeout: rydTimeout}, api: rydAPI, log: log}
+	return &returnYoutubeDislike{cache: c, client: &http.Client{Timeout: rydTimeout}, until: map[string]time.Time{}, log: log}
 }
 
 // youtubeDislikes starts the lookup beside the page's own requests; the returned function waits for it, at most
 // rydWait from now. It asks nothing unless the administrator turned it on.
 func (s *Server) youtubeDislikes(ctx context.Context, id string) func() int64 {
-	if st, err := s.Admin.Get(ctx); err != nil || !st.ReturnYoutubeDislikeEnabled {
+	st, err := s.Admin.Get(ctx)
+	if err != nil || !st.ReturnYoutubeDislikeEnabled {
 		return func() int64 { return unknownDislikes }
 	}
+	api := rydAPI
+	if st.ReturnYoutubeDislikeURL != nil {
+		api = *st.ReturnYoutubeDislikeURL
+	}
 	done := make(chan int64, 1)
-	go func() { done <- s.ryd.count(id) }()
+	go func() { done <- s.ryd.count(api, id) }()
 	limit := time.After(rydWait)
 	return func() int64 {
 		select {
@@ -66,47 +70,47 @@ func (s *Server) youtubeDislikes(ctx context.Context, id string) func() int64 {
 	}
 }
 
-func (d *returnYoutubeDislike) count(id string) int64 {
+func (d *returnYoutubeDislike) count(api, id string) int64 {
 	ctx, cancel := context.WithTimeout(context.Background(), rydTimeout)
 	defer cancel()
-	key := "go:ryd:v1:" + id
+	key := "go:ryd:v1:" + api + ":" + id
 	if v, ok, _ := d.cache.Get(ctx, key); ok {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			return n
 		}
 	}
-	if d.paused() {
+	if d.paused(api) {
 		return unknownDislikes
 	}
-	n, err := d.fetch(ctx, id)
+	n, err := d.fetch(ctx, api, id)
 	if err != nil {
 		d.log.Warn("return youtube dislike unavailable", "videoId", id, "err", err)
-		d.pause(err)
+		d.pause(api, err)
 		return unknownDislikes
 	}
 	d.cache.Set(ctx, key, strconv.FormatInt(n, 10), rydTTL)
 	return n
 }
 
-func (d *returnYoutubeDislike) paused() bool {
+func (d *returnYoutubeDislike) paused(api string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return time.Now().Before(d.until)
+	return time.Now().Before(d.until[api])
 }
 
-func (d *returnYoutubeDislike) pause(err error) {
+func (d *returnYoutubeDislike) pause(api string, err error) {
 	wait := rydCooldown
 	if errors.Is(err, errRydOverused) {
 		wait = rydOverused
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.until = time.Now().Add(wait)
+	d.until[api] = time.Now().Add(wait)
 }
 
 // fetch answers unknownDislikes for a video the service does not know.
-func (d *returnYoutubeDislike) fetch(ctx context.Context, id string) (int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.api+url.QueryEscape(id), nil)
+func (d *returnYoutubeDislike) fetch(ctx context.Context, api, id string) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/votes?videoId="+url.QueryEscape(id), nil)
 	if err != nil {
 		return unknownDislikes, err
 	}
