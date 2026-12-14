@@ -37,3 +37,46 @@ func TestShortMemoryPutsTheLongestSilentToSleepFirst(t *testing.T) {
 		t.Fatalf("asleep: older %v, recent %v, playing %v", older.asleep, recent.asleep, playing.asleep)
 	}
 }
+
+func TestShortMemoryNeverStopsAPlayingSession(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute, BudgetBytes: 10 << 20})
+	playing := heldSession(st, "playing", 10*time.Second, 40<<20)
+	prepared := preparedSession(st, "hover", "u|h", 3*time.Second, 3*time.Second)
+	prepared.bytes = 10 << 20
+	st.sweepOnce()
+	if playing.asleep || !prepared.asleep {
+		t.Fatalf("asleep: playing %v, prepared %v", playing.asleep, prepared.asleep)
+	}
+}
+
+func TestASessionIsForgottenAfterHours(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	heldSession(st, "left", forgetAfter+time.Minute, 0)
+	heldSession(st, "paused", forgetAfter-time.Minute, 0)
+	st.sweepOnce()
+	if st.Lookup("left") != nil || st.Lookup("paused") == nil {
+		t.Fatal("only the session silent for too long should go")
+	}
+}
+
+func TestTheOldestSessionsGoWhenTheirRecordsFillTheMemory(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	for i := range 5 {
+		s := heldSession(st, "s"+strconv.Itoa(i), time.Duration(5-i)*time.Hour, 0)
+		s.tracks[audioTrack].init = make([]byte, recordBudget/4)
+	}
+	st.sweepOnce()
+	if st.Lookup("s0") != nil || st.Lookup("s1") != nil || st.Lookup("s2") == nil || st.Lookup("s4") == nil {
+		t.Fatal("the sessions silent for longest should go first, and no more than needed")
+	}
+}
+
+func TestAFailedSessionDoesNotStayForHours(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	heldSession(st, "failed", 5*time.Minute, 10<<20).failKind = FailUpstreamRefused
+	heldSession(st, "failing", time.Minute, 10<<20).failKind = FailUpstreamRefused
+	st.sweepOnce()
+	if st.Lookup("failed") != nil || st.Lookup("failing") == nil {
+		t.Fatal("a failed session should only stay while its client may still read the failure")
+	}
+}
