@@ -755,3 +755,4 @@ CREATE TABLE IF NOT EXISTS sponsorblock_identities (
     private_id TEXT NOT NULL,
     updated_at BIGINT NOT NULL
 );
+ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE;

@@ -129,6 +129,7 @@ AdminSettingsItem:
     youtubeRemoteLoginEnabled: { type: boolean, default: false }
     deviceLoginEnabled: { type: boolean, default: true, description: Lets TVs sign in by QR code approved from a signed-in phone. }
     bilibiliMirrorProbingEnabled: { type: boolean, default: false, description: Measures BiliBili mirrors in the background so playback starts on the fastest one. }
+    returnYoutubeDislikeEnabled: { type: boolean, default: false, description: Shows the dislike estimate of Return YouTube Dislike, which then learns the ID of each opened video from this server. }
     recommenderEnabled:
       type: boolean
       default: false

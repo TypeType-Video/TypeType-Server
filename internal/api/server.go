@@ -45,6 +45,7 @@ type Server struct {
 	Sabr             *sabr.Store
 	YT               *youtube.Client
 	sponsor          *sponsorBlock
+	ryd              *returnYoutubeDislike
 	proxyClient      *http.Client
 	notices          *noticeHub
 	remote           *remoteHub
@@ -84,7 +85,7 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 			MaxSessions: max(1, config.IntEnv("SABR_MAX_SESSIONS", 24)),
 			Idle:        time.Duration(max(60, config.IntEnv("SABR_IDLE_EVICTION_SECONDS", 240))) * time.Second,
 			BudgetBytes: int64(max(64, config.IntEnv("SABR_SESSION_BYTE_BUDGET_MB", 512))) << 20}),
-		YT: youtube.NewClient(cfg.YoutubeProxyURL), sponsor: newSponsorBlock(c, log), proxyClient: newProxyClient(cfg.YoutubeProxyURL), notices: newNoticeHub(), remote: newRemoteHub(), activity: newActivity(), emoji: newOpenMoji(), twitch: newTwitch(), dl: newDownloader(cfg.DownloaderURL),
+		YT: youtube.NewClient(cfg.YoutubeProxyURL), sponsor: newSponsorBlock(c, log), ryd: newReturnYoutubeDislike(c, log), proxyClient: newProxyClient(cfg.YoutubeProxyURL), notices: newNoticeHub(), remote: newRemoteHub(), activity: newActivity(), emoji: newOpenMoji(), twitch: newTwitch(), dl: newDownloader(cfg.DownloaderURL),
 		zones: zones{
 			extraction: httpx.NewZone(60, w), dearrow: httpx.NewZone(600, w), streams: httpx.NewZone(360, w),
 			channel: httpx.NewZone(180, w), proxy: httpx.NewZone(6000, w), storyboard: httpx.NewZone(1200, w),

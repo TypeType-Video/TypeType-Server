@@ -320,6 +320,7 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			httpx.Error(w, r, http.StatusForbidden, "Video is blocked", "content_blocked")
 			return
 		}
+		ryd := s.youtubeDislikes(r.Context(), id)
 		core, f := s.youtubeStreamCore(r.Context(), id, raw)
 		if f != nil {
 			if s.writeTrouble(w, r, id) {
@@ -329,6 +330,7 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			return
 		}
 		resp := *core
+		resp.DislikeCount = ryd()
 		if segs, _, ok := s.sponsor.renewed.get(id); ok {
 			resp.SponsorBlockSegments, resp.SponsorBlockAvailable = segs, true
 		}
