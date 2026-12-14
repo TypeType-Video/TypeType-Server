@@ -114,7 +114,7 @@ func buildRequest(in *Info, video, audio *Format, inited [2]bool, ranges []range
 }
 
 // run keeps the cache filled from where the client plays (or waits) up to leadMs ahead, drops what is far behind,
-// and follows seeks, redirects, reloads and backoffs, until the session closes or fails.
+// and follows seeks, redirects, reloads and backoffs, until the session falls asleep, closes or fails.
 func (s *Session) run(ctx context.Context) {
 	nonce, rn, empty := cpn(), 0, 0
 	var cookie []byte
@@ -124,9 +124,14 @@ func (s *Session) run(ctx context.Context) {
 			s.mu.Unlock()
 			return
 		}
-		if s.asleep || s.waking {
+		if s.asleep {
+			s.pumping = false
 			s.mu.Unlock()
-			if !s.rest(ctx) {
+			return
+		}
+		if s.waking {
+			s.mu.Unlock()
+			if !s.renew(ctx) {
 				return
 			}
 			nonce, rn, empty, cookie = cpn(), 0, 0, nil
@@ -201,7 +206,7 @@ func (s *Session) run(ctx context.Context) {
 				return
 			}
 			s.mu.Lock()
-			s.info, s.origin = next, next
+			s.info = next
 			s.mu.Unlock()
 			nonce, rn, cookie = cpn(), 0, nil
 			continue

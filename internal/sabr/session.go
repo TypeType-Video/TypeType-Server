@@ -126,14 +126,15 @@ type Session struct {
 	Audio     *Format
 	AudioOnly bool
 
-	store *Store
-	mu    sync.Mutex
-	info  *Info
-	// origin is the info as source gave it; info also follows YouTube's redirects.
-	origin *Info
+	store  *Store
+	mu     sync.Mutex
+	info   *Info
 	source InfoSource
 	asleep bool
 	waking bool
+	// pumping says a pump runs, on ctx: it ends when the session falls asleep.
+	pumping bool
+	ctx     context.Context
 	// replaced says another session took over: this one only answers what the client had already asked it.
 	replaced bool
 	gen      int64

@@ -75,9 +75,12 @@ func newID() string {
 // Create starts a session and its pump at startMs.
 func (st *Store) Create(info *Info, videoID, userID string, video, audio *Format, startMs int64, audioOnly bool, gen int64) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Copies: pointers into info would keep every format of the video in memory while the session sleeps.
+	v, a := *video, *audio
+	video, audio = &v, &a
 	s := &Session{ID: newID(), VideoID: videoID, UserID: userID, Video: video, Audio: audio, AudioOnly: audioOnly,
-		store: st, info: info, origin: info, gen: gen, playerMs: max(0, startMs), changed: make(chan struct{}), wake: make(chan struct{}, 1),
-		cancel: cancel, lastUsed: time.Now(), born: time.Now()}
+		store: st, info: info, gen: gen, playerMs: max(0, startMs), changed: make(chan struct{}), wake: make(chan struct{}, 1),
+		ctx: ctx, pumping: true, cancel: cancel, lastUsed: time.Now(), born: time.Now()}
 	s.source = func(ctx context.Context) (*Info, error) { return st.token.Info(ctx, videoID) }
 	s.tracks[videoTrack], s.tracks[audioTrack] = newTrack(video), newTrack(audio)
 	if info.Broadcast {

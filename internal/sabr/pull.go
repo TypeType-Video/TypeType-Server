@@ -11,8 +11,8 @@ type SegTime struct{ StartMs, DurMs int64 }
 
 // Index times every segment of itag, for a manifest written up front: the init's timeline when it lists them all,
 // else the indexed times of segments already fetched and the average over the format's approximate duration
-// elsewhere, each unknown one starting where the previous ends. It waits for the segment count, which comes with the
-// first response, and is nil if that does not arrive in time.
+// elsewhere, each unknown one starting where the previous ends. It waits for the init and the segment count, which
+// come with the first response, and is nil if that does not arrive in time.
 func (s *Session) Index(ctx context.Context, itag int, timeout time.Duration) []SegTime {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
@@ -29,7 +29,7 @@ func (s *Session) Index(ctx context.Context, itag int, timeout time.Duration) []
 			s.mu.Unlock()
 			return out
 		}
-		if n := t.endSeq; n > 0 {
+		if n := t.endSeq; n > 0 && t.inited {
 			avg := max(t.f.DurationMs.Int()/int64(n), 1)
 			out := make([]SegTime, n)
 			next := int64(0)

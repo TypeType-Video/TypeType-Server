@@ -2,6 +2,7 @@ package sabr
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -36,6 +37,9 @@ func TestAPausedSessionSleepsThenPlaysOn(t *testing.T) {
 	}
 	if !plays(s, 60_000) {
 		t.Fatalf("the session did not resume: %q %q", s.failKind, s.failMsg)
+	}
+	if init, ok := s.Init(context.Background(), 248, time.Second); !ok || len(init) == 0 {
+		t.Fatal("the init did not come back")
 	}
 	if minted, _, _ := f.counts(); minted != 1 || s.Generation() != 0 {
 		t.Fatalf("a still valid playback info was asked again (%d times), generation %d", minted, s.Generation())
@@ -137,18 +141,54 @@ func TestASignedInSessionResumesFromItsOwnSource(t *testing.T) {
 
 func TestALiveDoesNotEndBecauseItsViewerPaused(t *testing.T) {
 	s := runningLive()
-	s.origin, s.wake = s.info, make(chan struct{}, 1)
-	s.source = func(context.Context) (*Info, error) { return s.origin, nil }
+	live := &Info{Broadcast: true, Formats: []Format{*s.tracks[audioTrack].f}}
+	s.Audio, s.AudioOnly = s.tracks[audioTrack].f, true
+	s.source = func(context.Context) (*Info, error) { return live, nil }
 	s.noteLiveHead(liveHead(9, 45_000_000), false)
 	s.liveHeadAt = time.Now().Add(-time.Hour)
-	s.sleep()
-	s.mu.Lock()
-	s.useLocked()
-	s.mu.Unlock()
-	if !s.rest(context.Background()) {
+	if !s.renew(context.Background()) {
 		t.Fatal("the live did not resume")
 	}
 	if s.waitsForHeadLocked(s.info, 45_005_000); !s.Live().Active {
 		t.Fatal("the live ended while its viewer was paused")
+	}
+}
+
+func TestASleepingSessionWeighsWhatTheBudgetCounts(t *testing.T) {
+	f := newFakeYoutube(t)
+	st := sleepStore(f)
+	const n = 2000
+	all := make([]*Session, n)
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapInuse + m.StackInuse)
+	}
+	info, err := st.Token().Info(context.Background(), "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := heap()
+	for i := range all {
+		all[i] = st.Create(info, "video", "user", info.SelectVideo(248), info.SelectAudio(251, ""), 60_000, false, 0)
+		if i%50 == 49 {
+			for _, s := range all[i-49 : i+1] {
+				if !plays(s, 60_000) {
+					t.Fatal("a session does not play")
+				}
+				s.sleep()
+			}
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	each := (heap() - before) / n
+	t.Logf("a sleeping session weighs %d bytes", each)
+	if each > 2*recordBytes {
+		t.Fatalf("a sleeping session weighs %d bytes, counted as %d", each, recordBytes)
+	}
+	for _, s := range all {
+		st.Release(s)
 	}
 }

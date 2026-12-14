@@ -8,7 +8,7 @@ import (
 )
 
 // A session nobody asks anything for is not over: a paused player has its buffer and stays silent. It falls asleep,
-// which frees its media and stops its requests to YouTube, and keeps what lets it go on: its id, its formats, its
+// which ends its pump and frees all it can fetch again, and keeps what lets it go on: its id, its formats, its
 // generation and where it plays. The next request of the client wakes it up.
 
 const (
@@ -17,10 +17,10 @@ const (
 	playingWithin = 30 * time.Second
 	// forgetAfter is how long a silent session can still be resumed, about as long as YouTube's URLs live.
 	forgetAfter = 6 * time.Hour
-	// recordBudget bounds what all sessions hold apart from their media, mostly the segment index of long videos.
+	// recordBudget bounds what all sessions hold apart from their media. A sleeping one weighs recordBytes: this is
+	// room for more of them than a busy server sees in forgetAfter.
 	recordBudget = 64 << 20
-	// recordBytes is what a sleeping session holds without its segment index, its parked pump included.
-	recordBytes = 12 << 10
+	recordBytes  = 8 << 10
 )
 
 // InfoSource answers the playback info a session goes on with after a sleep.
@@ -33,7 +33,7 @@ func (s *Session) ResumeWith(source InfoSource) {
 	s.mu.Unlock()
 }
 
-// sleep frees the media of the session and parks its pump until a client asks for it again.
+// sleep frees all the session can fetch again and ends its pump, until a client asks for it.
 func (s *Session) sleep() {
 	s.mu.Lock()
 	abort := s.abortRequest
@@ -48,20 +48,35 @@ func (s *Session) sleep() {
 		}
 	}
 	s.dropMediaLocked()
+	for _, t := range s.tracks {
+		if t != nil {
+			t.init, t.inited, t.times = nil, false, nil
+		}
+	}
+	if in := s.info; in != nil {
+		s.info = &Info{DurationMs: in.DurationMs, Live: in.Live, Broadcast: in.Broadcast, PostLive: in.PostLive}
+	}
 	s.notify()
 	s.mu.Unlock()
 	if abort != nil {
 		abort()
 	}
+	s.poke()
 }
 
 // useLocked records that a client asked the session something, and wakes it up.
 func (s *Session) useLocked() {
 	s.lastUsed = time.Now()
-	if s.asleep {
-		s.asleep, s.waking = false, true
-		s.poke()
+	if !s.asleep {
+		return
 	}
+	s.asleep, s.waking = false, true
+	if s.pumping {
+		s.poke()
+		return
+	}
+	s.pumping = true
+	go s.run(s.ctx)
 }
 
 // remember keeps when the segment playing at ms plays, and when the track ends, once the segments are dropped: the
@@ -98,22 +113,9 @@ func (t *track) end() (int64, bool) {
 	return t.endMs, t.endMs > 0
 }
 
-// rest parks the pump while the session sleeps, then renews its playback info: YouTube's URL may have expired since,
-// or belong to an exit the server left. False when the session is over.
-func (s *Session) rest(ctx context.Context) bool {
-	for {
-		s.mu.Lock()
-		asleep := s.asleep
-		s.mu.Unlock()
-		if !asleep {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-s.wake:
-		}
-	}
+// renew gives a waking session its playback info again: YouTube's URL may have expired since, or belong to an exit the
+// server left. False when the session is over.
+func (s *Session) renew(ctx context.Context) bool {
 	s.mu.Lock()
 	source := s.source
 	s.mu.Unlock()
@@ -136,18 +138,13 @@ func (s *Session) rest(ctx context.Context) bool {
 		s.notify()
 		return false
 	}
-	if next != s.origin {
-		s.info, s.origin = next, next
-	}
+	s.info = next
 	s.seekPending, s.liveHeadAt = true, time.Now()
 	return true
 }
 
 // resumesOnLocked says whether next still serves the very files the client has already buffered a part of.
 func (s *Session) resumesOnLocked(next *Info) bool {
-	if next == s.origin {
-		return true
-	}
 	if next.Broadcast != s.info.Broadcast {
 		return false
 	}

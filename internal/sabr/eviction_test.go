@@ -60,7 +60,7 @@ func TestASessionIsForgottenAfterHours(t *testing.T) {
 }
 
 func TestTheOldestSessionsGoWhenTheirRecordsFillTheMemory(t *testing.T) {
-	st := NewStore(Options{Idle: 4 * time.Minute})
+	st := NewStore(Options{Idle: forgetAfter})
 	for i := range 5 {
 		s := heldSession(st, "s"+strconv.Itoa(i), time.Duration(5-i)*time.Hour, 0)
 		s.tracks[audioTrack].init = make([]byte, recordBudget/4)
