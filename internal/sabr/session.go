@@ -134,7 +134,9 @@ type Session struct {
 	source InfoSource
 	asleep bool
 	waking bool
-	gen    int64
+	// replaced says another session took over: this one only answers what the client had already asked it.
+	replaced bool
+	gen      int64
 	// playerMs is where the client plays; demandMs a later point a window or segment request waits for.
 	playerMs        int64
 	demandMs        int64

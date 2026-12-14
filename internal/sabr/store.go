@@ -111,6 +111,14 @@ func (st *Store) Release(s *Session) {
 	s.mu.Unlock()
 }
 
+// Replace lets s go once the client moved to the session that took over: released at once, a request still on its way
+// would find no session, and the player would take its playback for lost.
+func (st *Store) Replace(s *Session) {
+	s.mu.Lock()
+	s.replaced = true
+	s.mu.Unlock()
+}
+
 // Remember keeps a prewarmed session for the create that follows it.
 func (st *Store) Remember(key string, s *Session, start int64) {
 	st.mu.Lock()
@@ -186,7 +194,8 @@ func (st *Store) sweep() {
 	}
 }
 
-// sweepOnce forgets the sessions nobody can come back to (prepared and never taken, failed, silent for hours), puts the silent ones to sleep, then brings what is left back under the byte budget.
+// sweepOnce forgets the sessions nobody can come back to (prepared and never taken, replaced, failed, silent for
+// hours), puts the silent ones to sleep, then brings what is left back under the byte budget.
 func (st *Store) sweepOnce() {
 	st.mu.Lock()
 	all := make([]*Session, 0, len(st.sessions))
@@ -218,10 +227,11 @@ func (st *Store) sweepOnce() {
 	for _, s := range all {
 		s.mu.Lock()
 		used[s] = s.lastUsed
-		failed := s.failKind != ""
+		replaced, failed := s.replaced, s.failKind != ""
 		s.mu.Unlock()
 		silent := time.Since(used[s])
-		if silent > forgetAfter || unclaimed[s.ID] && silent > unclaimedIdle || failed && silent > st.idle {
+		if silent > forgetAfter || unclaimed[s.ID] && silent > unclaimedIdle || replaced && silent > playingWithin ||
+			failed && silent > st.idle {
 			st.Release(s)
 			continue
 		}

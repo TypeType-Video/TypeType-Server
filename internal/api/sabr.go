@@ -382,7 +382,7 @@ func (s *Server) sabrSeek(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := s.Sabr.Create(info, ss.VideoID, ss.UserID, video, audio, target, deref(p.AudioOnly), ss.Generation()+1)
-	s.Sabr.Release(ss)
+	s.Sabr.Replace(ss)
 	s.awaitInit(r.Context(), next)
 	target = next.StartMs(target)
 	s.respondPrepared(w, r, next, target, s.awaitReady(r.Context(), next, target, deref(p.AudioOnly)))

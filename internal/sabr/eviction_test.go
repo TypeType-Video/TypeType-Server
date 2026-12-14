@@ -71,6 +71,21 @@ func TestTheOldestSessionsGoWhenTheirRecordsFillTheMemory(t *testing.T) {
 	}
 }
 
+func TestAReplacedSessionAnswersUntilItsClientLeftIt(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	switching := heldSession(st, "switching", time.Second, 0)
+	left := heldSession(st, "left", playingWithin+time.Second, 0)
+	st.Replace(switching)
+	st.Replace(left)
+	if st.Lookup("switching") == nil {
+		t.Fatal("a late request would find no session")
+	}
+	st.sweepOnce()
+	if st.Lookup("switching") == nil || st.Lookup("left") != nil {
+		t.Fatal("a replaced session should go once its client stopped asking it")
+	}
+}
+
 func TestAFailedSessionDoesNotStayForHours(t *testing.T) {
 	st := NewStore(Options{Idle: 4 * time.Minute})
 	heldSession(st, "failed", 5*time.Minute, 10<<20).failKind = FailUpstreamRefused
