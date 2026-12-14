@@ -20,7 +20,7 @@ SavedPlaylists:
   post:
     security: [{ bearerAuth: [] }]
     tags: [user-data]
-    summary: Save a public YouTube playlist to the current user's library
+    summary: Save a public playlist to the current user's library
     requestBody:
       required: true
       content:
