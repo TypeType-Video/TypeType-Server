@@ -87,6 +87,7 @@ func bufferedEnd(req *WindowRequest, itag int, start int64) int64 {
 func (s *Session) BuildWindow(req *WindowRequest) Window {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.useLocked()
 	start := max(0, req.PlayerTimeMs)
 	gen := s.gen
 	base := MediaBase(s.ID)
@@ -142,10 +143,8 @@ func (s *Session) BuildWindow(req *WindowRequest) Window {
 	}
 	readyEnd := func(t *track, want int64) int64 {
 		d := t.f.DurationMs.Int()
-		if t.endSeq > 0 {
-			if last := t.segs[t.endSeq]; last != nil && last.done {
-				d = last.EndMs()
-			}
+		if end, ok := t.end(); ok {
+			d = end
 		}
 		if d <= 0 {
 			return want

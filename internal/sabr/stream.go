@@ -29,7 +29,7 @@ func (t *track) liveCovering(ms int64) *Segment {
 func (s *Session) goLive(t *track, seg *Segment) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.released {
+	if s.released || s.asleep {
 		return false
 	}
 	if old := t.live[seg.Seq]; old != nil {

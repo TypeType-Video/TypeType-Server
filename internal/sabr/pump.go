@@ -124,6 +124,14 @@ func (s *Session) run(ctx context.Context) {
 			s.mu.Unlock()
 			return
 		}
+		if s.asleep || s.waking {
+			s.mu.Unlock()
+			if !s.rest(ctx) {
+				return
+			}
+			nonce, rn, empty, cookie = cpn(), 0, 0, nil
+			continue
+		}
 		anchor := s.playerMs
 		if s.demandMs > anchor {
 			anchor = s.demandMs
@@ -193,7 +201,7 @@ func (s *Session) run(ctx context.Context) {
 				return
 			}
 			s.mu.Lock()
-			s.info = next
+			s.info, s.origin = next, next
 			s.mu.Unlock()
 			nonce, rn, cookie = cpn(), 0, nil
 			continue
@@ -510,7 +518,7 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 				if !p.t.inited {
 					p.t.init, p.t.inited, p.t.times = p.seg.data, true, initTimes(p.seg.data)
 				}
-			} else if old := p.t.segs[p.seg.Seq]; !s.released && (old == nil || !old.done) &&
+			} else if old := p.t.segs[p.seg.Seq]; !s.released && !s.asleep && (old == nil || !old.done) &&
 				(!in.Broadcast || s.finishBroadcastLocked(p.t, p.seg)) {
 				p.seg.done = true
 				p.t.segs[p.seg.Seq] = p.seg

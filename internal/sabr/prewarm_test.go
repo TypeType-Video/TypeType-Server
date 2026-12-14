@@ -1,15 +1,13 @@
 package sabr
 
 import (
-	"context"
 	"testing"
 	"time"
 )
 
 func TestPeekFindsThePreparedSessionBeforeAndAfterTheTake(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 4})
-	s := &Session{ID: "s1", store: st}
-	st.sessions[s.ID] = s
+	st := NewStore(Options{})
+	s := heldSession(st, "s1", 0, 0)
 	st.Remember("u|v|136|140||0|false", s, 0)
 	if got, _ := st.PeekPrewarmed("u|v|136|140||0|false"); got != s {
 		t.Fatal("peek did not find the prewarmed session")
@@ -26,15 +24,13 @@ func TestPeekFindsThePreparedSessionBeforeAndAfterTheTake(t *testing.T) {
 }
 
 func preparedSession(st *Store, id, key string, idle, age time.Duration) *Session {
-	_, cancel := context.WithCancel(context.Background())
-	s := &Session{ID: id, store: st, cancel: cancel, changed: make(chan struct{}), lastUsed: time.Now().Add(-idle)}
-	st.sessions[s.ID] = s
+	s := heldSession(st, id, idle, 0)
 	st.prewarm[key] = prewarmed{id: id, at: time.Now().Add(-age)}
 	return s
 }
 
 func TestSweepReleasesAPreparedSessionNobodyTook(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 8, Idle: 4 * time.Minute})
+	st := NewStore(Options{Idle: 4 * time.Minute})
 	preparedSession(st, "abandoned", "u|a", 90*time.Second, 90*time.Second)
 	st.sweepOnce()
 	if st.Lookup("abandoned") != nil {
@@ -43,7 +39,7 @@ func TestSweepReleasesAPreparedSessionNobodyTook(t *testing.T) {
 }
 
 func TestSweepKeepsATakenOrUsedPreparedSession(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 8, Idle: 4 * time.Minute})
+	st := NewStore(Options{Idle: 4 * time.Minute})
 	preparedSession(st, "clicked", "u|c", 90*time.Second, 50*time.Second)
 	if got, _ := st.TakePrewarmed("u|c"); got == nil {
 		t.Fatal("take failed")

@@ -23,6 +23,7 @@ func (s *Session) Index(ctx context.Context, itag int, timeout time.Duration) []
 			s.mu.Unlock()
 			return nil
 		}
+		s.useLocked()
 		if exact := t.exactTimes(); exact != nil {
 			out := slices.Clone(exact)
 			s.mu.Unlock()
@@ -155,6 +156,7 @@ func (s *Session) FirstFrom(ctx context.Context, itag int, ms int64, timeout tim
 			s.mu.Unlock()
 			return 0, false
 		}
+		s.useLocked()
 		if seq, ok := t.firstFrom(ms); ok {
 			s.mu.Unlock()
 			return seq, true

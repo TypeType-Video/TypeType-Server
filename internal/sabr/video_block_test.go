@@ -9,11 +9,11 @@ import (
 
 func TestBlockedVideoEndsItsSessionWithoutPuttingItOnHold(t *testing.T) {
 	for _, blocked := range []bool{true, false} {
-		st := NewStore(Options{MaxSessions: 2})
+		st := NewStore(Options{})
 		held := make(chan string, 1)
 		st.SetOnHold(func(reason, _ string, _ int64) { held <- reason })
 		st.SetVideoBlock(func(context.Context, string, error) bool { return blocked })
-		s := usedSession(st, "s", 0)
+		s := heldSession(st, "s", 0, 0)
 
 		s.failReload(context.Background(), errors.New("refused"))
 

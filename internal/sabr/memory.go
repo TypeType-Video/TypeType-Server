@@ -1,9 +1,9 @@
 package sabr
 
-// MemoryStats is what the store holds: live sessions, prepared ones still waiting for a create, the media bytes of
+// MemoryStats is what the store holds: sessions, those of them asleep, prepared ones still waiting for a create, the media bytes of
 // all sessions, the bytes in media mappings and in the spare mappings kept for reuse.
 type MemoryStats struct {
-	Sessions, Prepared                    int
+	Sessions, Asleep, Prepared            int
 	SessionBytes, MappedBytes, SpareBytes int64
 }
 
@@ -18,6 +18,9 @@ func (st *Store) MemoryStats() MemoryStats {
 	for _, s := range all {
 		s.mu.Lock()
 		out.SessionBytes += s.bytes
+		if s.asleep {
+			out.Asleep++
+		}
 		s.mu.Unlock()
 	}
 	out.MappedBytes = mappedBytes.Load()

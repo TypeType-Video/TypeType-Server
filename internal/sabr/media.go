@@ -63,10 +63,9 @@ func (s *Segment) Release() {
 	}
 }
 
-// dropMediaLocked releases every segment once the store let the session go; requests still writing one keep it
-// until they finish, and the pump releases what it finishes later.
+// dropMediaLocked releases every segment; requests still writing one keep it until they finish, and the pump
+// releases what it finishes later.
 func (s *Session) dropMediaLocked() {
-	s.released = true
 	for _, t := range s.tracks {
 		if t == nil {
 			continue

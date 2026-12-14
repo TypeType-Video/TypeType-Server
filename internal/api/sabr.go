@@ -266,6 +266,12 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 		owner = videoID
 	}
 	ss := s.Sabr.Create(info, videoID, owner, video, audio, start, deref(p.AudioOnly), 0)
+	if signedIn {
+		ss.ResumeWith(func(ctx context.Context) (*sabr.Info, error) {
+			in, _, err := s.signedInSabr(ctx, user, videoID)
+			return in, err
+		})
+	}
 	if s.acceptance != nil && !signedIn && !info.Broadcast {
 		s.acceptance.played(videoID)
 	}
