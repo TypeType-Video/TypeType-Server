@@ -53,3 +53,15 @@ func TestSweepKeepsATakenOrUsedPreparedSession(t *testing.T) {
 		}
 	}
 }
+
+func TestAPrewarmAfterThePlayerJoinsTheSessionThePlayerOpened(t *testing.T) {
+	st := NewStore(Options{})
+	s := heldSession(st, "player", 0, 0)
+	st.Claim("u|v|136|140||0|false", s, 0)
+	if got, _ := st.PeekPrewarmed("u|v|136|140||0|false"); got != s {
+		t.Fatal("the click's prewarm opens the video a second time")
+	}
+	if got, _ := st.TakePrewarmed("u|v|136|140||0|false"); got != nil {
+		t.Fatal("a create took the session another create opened")
+	}
+}

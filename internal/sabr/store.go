@@ -129,6 +129,14 @@ func (st *Store) Remember(key string, s *Session, start int64) {
 	st.mu.Unlock()
 }
 
+// Claim records a session a create opened by itself under key: a prewarm for the same playback that comes after it, a
+// click sent while the player already starts, joins it instead of opening the video a second time.
+func (st *Store) Claim(key string, s *Session, start int64) {
+	st.mu.Lock()
+	st.taken[key] = prewarmed{id: s.ID, start: start, at: time.Now()}
+	st.mu.Unlock()
+}
+
 // HasPrewarmed reports a prewarmed session waiting under key.
 func (st *Store) HasPrewarmed(key string) bool {
 	st.mu.Lock()
