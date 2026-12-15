@@ -70,6 +70,8 @@ func TestRemoteCommandsAreChecked(t *testing.T) {
 		{Kind: "play"}, {Kind: "pause"}, {Kind: "wake"}, {Kind: "seek", PositionMs: &pos}, {Kind: "skip", SkipMs: &back},
 		{Kind: "open", URL: "https://www.youtube.com/watch?v=x"}, {Kind: "key", Key: "ok"}, {Kind: "key", Key: "volume_up"}, {Kind: "key", Key: "mute"}, {Kind: "text", Text: "lofi"},
 		{Kind: "rename", Name: "  Bedroom   TV "},
+		{Kind: "queue", Video: &remoteVideo{URL: "https://www.youtube.com/watch?v=x", Title: "Long video", Thumbnail: "https://i.ytimg.com/vi/x/hq.jpg"}},
+		{Kind: "queue_next", Video: &remoteVideo{URL: "https://www.nicovideo.jp/watch/sm9"}},
 	}
 	for _, c := range ok {
 		if !c.valid() {
@@ -79,11 +81,17 @@ func TestRemoteCommandsAreChecked(t *testing.T) {
 	bad := []remoteCommand{
 		{Kind: "reboot"}, {Kind: "seek"}, {Kind: "skip", SkipMs: &far}, {Kind: "open", URL: "javascript:alert(1)"},
 		{Kind: "key", Key: "power"}, {Kind: "text", Text: strings.Repeat("a", 201)}, {Kind: "rename", Name: "   "},
+		{Kind: "queue"}, {Kind: "queue", URL: "https://www.youtube.com/watch?v=x"}, {Kind: "queue_next", Video: &remoteVideo{URL: "file:///etc/passwd"}},
+		{Kind: "queue", Video: &remoteVideo{URL: "https://www.youtube.com/watch?v=x", Thumbnail: "javascript:alert(1)"}},
 	}
 	for _, c := range bad {
 		if c.valid() {
 			t.Fatalf("accepted %+v", c)
 		}
+	}
+	q := remoteCommand{Kind: "queue", Video: &remoteVideo{URL: "https://www.youtube.com/watch?v=x", Title: "  " + strings.Repeat("t", 400), Channel: " Channel ", DurationSeconds: -5}}
+	if !q.valid() || len([]rune(q.Video.Title)) != 300 || q.Video.Channel != "Channel" || q.Video.DurationSeconds != 0 {
+		t.Fatalf("queued video not cleaned: %+v", q.Video)
 	}
 	c := remoteCommand{Kind: "rename", Name: "  Bedroom   TV " + strings.Repeat("x", 60)}
 	if !c.valid() || !strings.HasPrefix(c.Name, "Bedroom TV ") || len([]rune(c.Name)) != remoteNameMax {
@@ -174,6 +182,14 @@ func TestRemoteCommandTravelsFromPhoneToTV(t *testing.T) {
 		t.Fatalf("command: %v %v", err, post)
 	}
 	if got := next(); got != `{"kind":"key","key":"down"}` {
+		t.Fatalf("TV received %q", got)
+	}
+	queued := `{"kind":"queue_next","video":{"url":"https://www.youtube.com/watch?v=x","title":"Long video","channel":"Someone","thumbnail":"","durationSeconds":5400}}`
+	post, err = http.Post(srv.URL+"/remote/devices/"+tvA+"/commands", "application/json", strings.NewReader(queued))
+	if err != nil || post.StatusCode != http.StatusNoContent {
+		t.Fatalf("queue: %v %v", err, post)
+	}
+	if got := next(); got != queued {
 		t.Fatalf("TV received %q", got)
 	}
 	bad, _ := http.Post(srv.URL+"/remote/devices/"+tvA+"/commands", "application/json", strings.NewReader(`{"kind":"key","key":"power"}`))
