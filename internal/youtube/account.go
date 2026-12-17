@@ -48,7 +48,7 @@ func (a Account) authorization(now time.Time) string {
 
 // accountCall is Call as the signed-in web client: the account's cookies and SAPISIDHASH, and its visitor data.
 func (c *Client) accountCall(ctx context.Context, a Account, endpoint, visitor string, body map[string]any) (map[string]any, error) {
-	client := map[string]any{"clientName": Web.Name, "clientVersion": Web.Version, "hl": "en", "gl": "US"}
+	client := map[string]any{"clientName": Web.Name, "clientVersion": c.WebVersion(), "hl": "en", "gl": "US"}
 	if visitor != "" {
 		client["visitorData"] = visitor
 	}
@@ -58,7 +58,7 @@ func (c *Client) accountCall(ctx context.Context, a Account, endpoint, visitor s
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", Web.UA)
 	req.Header.Set("X-YouTube-Client-Name", strconv.Itoa(Web.ID))
-	req.Header.Set("X-YouTube-Client-Version", Web.Version)
+	req.Header.Set("X-YouTube-Client-Version", c.WebVersion())
 	req.Header.Set("Cookie", a.Cookies)
 	req.Header.Set("Authorization", a.authorization(time.Now()))
 	req.Header.Set("X-Goog-AuthUser", strconv.Itoa(a.AuthUser))

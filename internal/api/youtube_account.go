@@ -195,7 +195,7 @@ func (s *Server) fetchAccountSabr(ctx context.Context, user string, acct *youtub
 	if streaming == "" {
 		streaming = tokens.StreamingPot
 	}
-	info, err := sabr.InfoFromPlayer(videoID, player, stream, streaming, visitor, youtube.Web.ID, youtube.Web.Version, youtube.Web.UA)
+	info, err := sabr.InfoFromPlayer(videoID, player, stream, streaming, visitor, youtube.Web.ID, s.YT.WebVersion(), youtube.Web.UA)
 	if err != nil {
 		return nil, player, err
 	}

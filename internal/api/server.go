@@ -104,6 +104,13 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv.Sabr.SetVideoBlock(func(ctx context.Context, videoID string, err error) bool {
 		return srv.videoBlock(ctx, videoID, err) != nil
 	})
+	srv.YT.UseSignatureTimestamp(func(ctx context.Context) (int64, error) {
+		d, err := srv.Sabr.Token().Decode(ctx, "", nil)
+		if err != nil {
+			return 0, err
+		}
+		return d.SignatureTimestamp, nil
+	})
 	srv.startPlugins()
 	srv.startHomeWarm()
 	srv.startBiliRefresh()
