@@ -67,6 +67,9 @@ type instanceResponse struct {
 	ReturnYoutubeDislike struct {
 		Enabled bool `json:"enabled"`
 	} `json:"returnYoutubeDislike"`
+	AILabels struct {
+		Enabled bool `json:"enabled"`
+	} `json:"aiLabels"`
 }
 
 // Features read once from the environment, the way the Kotlin services decide them at startup.
@@ -130,6 +133,7 @@ func (s *Server) instance(w http.ResponseWriter, r *http.Request) {
 	resp.ActiveSessions.Enabled = st.ActiveSessionsEnabled
 	resp.PrivacyNotice = st.PrivacyNotice
 	resp.ReturnYoutubeDislike.Enabled = st.ReturnYoutubeDislikeEnabled
+	resp.AILabels.Enabled = st.AILabelsEnabled
 	w.Header().Set("Cache-Control", instanceCacheControl)
 	httpx.JSON(w, http.StatusOK, resp)
 }

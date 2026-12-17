@@ -132,7 +132,7 @@ UNION ALL (SELECT 'h', url FROM history WHERE user_id = $1 ORDER BY watched_at D
 		}
 	}
 	rows.Close()
-	hidden, err := p.s.blockedFilter(r, user)
+	hidden, err := p.s.listFilter(r, user)
 	if err != nil {
 		return nil, nil, err
 	}

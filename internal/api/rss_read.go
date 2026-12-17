@@ -90,7 +90,7 @@ func (s *Server) readRss(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusTooManyRequests, "Too many RSS requests", "rss_rate_limited")
 		return
 	}
-	blocked, err := s.blockedFilter(r, feed.userID)
+	blocked, err := s.listFilter(r, feed.userID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

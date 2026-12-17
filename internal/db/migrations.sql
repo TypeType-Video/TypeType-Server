@@ -765,3 +765,9 @@ CREATE TABLE IF NOT EXISTS ui_layouts (
     CONSTRAINT pk_ui_layouts PRIMARY KEY (user_id, name)
 );
 DROP TABLE IF EXISTS sidebar_layouts;
+ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS ai_labels_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS youtube_ai_labels (
+    video_id TEXT PRIMARY KEY,
+    seen_at BIGINT NOT NULL
+);

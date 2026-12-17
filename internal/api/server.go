@@ -46,6 +46,7 @@ type Server struct {
 	YT               *youtube.Client
 	sponsor          *sponsorBlock
 	ryd              *returnYoutubeDislike
+	aiLabels         aiLabels
 	proxyClient      *http.Client
 	notices          *noticeHub
 	remote           *remoteHub

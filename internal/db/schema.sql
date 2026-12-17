@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS admin_settings (
     privacy_notice TEXT NULL,
     return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     return_youtube_dislike_url TEXT NULL,
+    ai_labels_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     access_mode TEXT NOT NULL DEFAULT 'unrestricted',
     rss_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     rss_public_base_url TEXT NULL,
@@ -299,6 +300,7 @@ CREATE TABLE IF NOT EXISTS settings (
     watched_threshold_percent INT NOT NULL DEFAULT 0,
     mini_player_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hide_search_shorts BOOLEAN NOT NULL DEFAULT TRUE,
+    hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT pk_settings PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS allowed_channels (
@@ -674,4 +676,8 @@ CREATE TABLE IF NOT EXISTS ui_layouts (
     items JSONB NOT NULL,
     updated_at BIGINT NOT NULL,
     CONSTRAINT pk_ui_layouts PRIMARY KEY (user_id, name)
+);
+CREATE TABLE IF NOT EXISTS youtube_ai_labels (
+    video_id TEXT PRIMARY KEY,
+    seen_at BIGINT NOT NULL
 );

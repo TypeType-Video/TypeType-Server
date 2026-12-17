@@ -351,9 +351,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			return
 		}
 		if resp.RelatedStreams != nil {
-			related := []youtube.VideoItem{}
+			related, listHidden := []youtube.VideoItem{}, s.withoutAILabeled(r, user, hidden)
 			for _, v := range access.filter(focus.filter(resp.RelatedStreams)) {
-				if !hidden(v) {
+				if !listHidden(v) {
 					related = append(related, v)
 				}
 			}

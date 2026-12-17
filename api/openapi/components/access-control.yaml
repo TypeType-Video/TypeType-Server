@@ -28,6 +28,7 @@ SettingsItem:
     watchedThresholdPercent: { type: integer, minimum: 0, maximum: 100, default: 0, description: "Percent of a video after which clients count it as watched. 0 keeps the default rule, the last minute or 90 percent of a video shorter than a minute. Other values are 50 to 100." }
     miniPlayerEnabled: { type: boolean, default: true, description: The web keeps playing in a mini player after leaving the watch page. }
     hideSearchShorts: { type: boolean, default: true, description: Clients leave Shorts out of search results. The Shorts page stays available. }
+    hideAiLabeledVideos: { type: boolean, default: false, description: Lists leave out the YouTube videos whose watch page carried the AI label (altered or synthetic content) when someone on this server opened them. Only used while the administrator keeps AI labels. }
     autoplayCountdownSeconds:
       type: integer
       minimum: 0
@@ -131,6 +132,7 @@ AdminSettingsItem:
     bilibiliMirrorProbingEnabled: { type: boolean, default: false, description: Measures BiliBili mirrors in the background so playback starts on the fastest one. }
     returnYoutubeDislikeEnabled: { type: boolean, default: false, description: Shows the dislike estimate of Return YouTube Dislike, which then learns the ID of each opened video from this server. }
     returnYoutubeDislikeUrl: { type: [string, 'null'], format: uri, default: null, description: Server asked for the dislike estimates in place of returnyoutubedislikeapi.com. It must answer GET /votes?videoId= the same way. }
+    aiLabelsEnabled: { type: boolean, default: false, description: Keeps the IDs of the YouTube videos whose watch page carries the AI label, so users can hide them from lists. Turning it off deletes them. }
     recommenderEnabled:
       type: boolean
       default: false

@@ -67,6 +67,11 @@ InstanceResponse:
       required: [enabled]
       properties:
         enabled: { type: boolean, description: True when the dislike counts of YouTube videos are estimates from Return YouTube Dislike. }
+    aiLabels:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: True when users can hide the YouTube videos labeled as AI. }
 RssInstanceCapability:
   type: object
   required: [enabled, maxFeedsPerUser, maxItems, minimumPollMinutes, rateLimitPerMinute]

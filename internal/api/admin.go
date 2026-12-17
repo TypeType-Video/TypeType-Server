@@ -166,6 +166,7 @@ func (s *Server) adminRoutes(rt *Router) {
 			s.fail(w, r, err)
 			return
 		}
+		labelsWereOn := cur.AILabelsEnabled
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		if json.Unmarshal(body, &cur) != nil {
 			plain(w, r, http.StatusBadRequest, "Invalid request body")
@@ -180,6 +181,12 @@ func (s *Server) adminRoutes(rt *Router) {
 		if err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if labelsWereOn && !saved.AILabelsEnabled {
+			if err := s.clearAILabels(r.Context()); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		noStore(w)
 		httpx.JSON(w, http.StatusOK, saved)

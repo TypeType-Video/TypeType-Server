@@ -384,7 +384,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 			return
 		}
 	}
-	blocked, err := s.blockedFilter(r, user)
+	blocked, err := s.listFilter(r, user)
 	if err != nil {
 		s.fail(w, r, err)
 		return
