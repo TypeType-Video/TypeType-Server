@@ -757,3 +757,9 @@ CREATE TABLE IF NOT EXISTS sponsorblock_identities (
 );
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS return_youtube_dislike_url TEXT NULL;
+CREATE TABLE IF NOT EXISTS sidebar_layouts (
+    user_id TEXT NOT NULL,
+    items JSONB NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CONSTRAINT pk_sidebar_layouts PRIMARY KEY (user_id)
+);
