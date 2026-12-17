@@ -164,7 +164,7 @@ func (s *Server) Routes() (http.Handler, *Router) {
 	s.subtitleRoutes(rt)
 	s.dearrowRoutes(rt)
 	s.hlsRoutes(rt)
-	s.sidebarRoutes(rt)
+	s.layoutRoutes(rt)
 	s.membershipRoutes(rt)
 	s.mediaRoutes(rt)
 	rt.Handle("GET", "/streams/bilibili", s.bilibiliStream)

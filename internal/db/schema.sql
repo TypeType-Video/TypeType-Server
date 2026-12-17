@@ -668,9 +668,10 @@ CREATE TABLE IF NOT EXISTS twitch_live_channel_preferences (
     CONSTRAINT pk_twitch_live_channel_preferences PRIMARY KEY (user_id, channel_login)
 );
 
-CREATE TABLE IF NOT EXISTS sidebar_layouts (
+CREATE TABLE IF NOT EXISTS ui_layouts (
     user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
     items JSONB NOT NULL,
     updated_at BIGINT NOT NULL,
-    CONSTRAINT pk_sidebar_layouts PRIMARY KEY (user_id)
+    CONSTRAINT pk_ui_layouts PRIMARY KEY (user_id, name)
 );
