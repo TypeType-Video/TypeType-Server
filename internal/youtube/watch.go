@@ -59,6 +59,8 @@ type Watch struct {
 	Playable                        bool
 	Restriction                     *Restriction
 	EndScreen                       []EndScreenItem
+	// AILabel is nil when the next answer failed, so a label seen before is not taken as removed.
+	AILabel *bool
 }
 
 // FetchWatch asks the WEB player and next endpoints at once; the page needs both and neither waits for the other.
@@ -106,6 +108,8 @@ func (c *Client) FetchWatch(ctx context.Context, id string) (*Watch, error) {
 	if n.err == nil {
 		parseNext(w, n.v, time.Now())
 		c.rememberComments(id, commentsToken(n.v))
+		labeled := aiLabeled(n.v)
+		w.AILabel = &labeled
 	}
 	return w, nil
 }

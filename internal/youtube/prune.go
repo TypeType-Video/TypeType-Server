@@ -12,9 +12,10 @@ var channelSkip = map[string]bool{
 	"animationActivationTargetId": true, "webResponseContextExtensionData": true,
 }
 
-// nextSkip is channelSkip for a watch page's next answer (about 780 KB), plus its description panel copy, end
-// screen overlays, merchandise shelf, consent interstitial and language list, which no parser reads either.
-// frameworkUpdates stays: comments read their entities there.
+// nextSkip is channelSkip for a watch page's next answer (about 780 KB), plus the description panel copy, header,
+// transcript and cards, end screen overlays, merchandise shelf, consent interstitial and language list, which no parser
+// reads either. frameworkUpdates stays: comments read their entities there. The description panel itself stays for
+// its small "How this was made" section, where YouTube puts the AI label.
 // trackingSkip is what every answer carries for YouTube's own logging; nothing here reads it.
 var trackingSkip = map[string]bool{
 	"trackingParams": true, "clickTrackingParams": true, "loggingContext": true, "loggingDirectives": true,
@@ -32,7 +33,9 @@ var nextSkip = map[string]bool{
 	"menuButton": true, "themedPalette": true, "thumbnailHoverOverlayToggleActionsViewModel": true,
 	"signalServiceEndpoint": true, "videoCommand": true, "clickTrackingParams": true, "trackingParams": true,
 	"watchEndpointSupportedOnesieConfig": true, "loggingContext": true, "loggingDirectives": true, "topbar": true,
-	"accessibilityContext": true, "structuredDescriptionContentRenderer": true, "showSheetCommand": true,
+	"accessibilityContext": true, "showSheetCommand": true, "expandableVideoDescriptionBodyRenderer": true,
+	"videoDescriptionHeaderRenderer": true, "videoDescriptionTranscriptSectionRenderer": true,
+	"videoDescriptionInfocardsSectionRenderer": true, "videoDescriptionMusicSectionRenderer": true,
 	"playerOverlays": true, "merchandiseShelfRenderer": true, "interstitial": true, "languageList": true,
 	"animatedThumbnailOverlayViewModel": true, "lottieData": true, "animationActivationEntitySelectorType": true,
 	"animationActivationEntityKey": true, "animationActivationTargetId": true, "webResponseContextExtensionData": true,
