@@ -32,7 +32,7 @@ func (s *Server) bilibiliLive(ctx context.Context, w http.ResponseWriter, r *htt
 		DislikeCount: -1, Uploaded: -1, UploaderSubscriberCount: -1, Visibility: "public", Tags: []string{}, StreamType: "live_stream",
 		IsLive: true, IsLiveContent: true, StreamSegments: []youtube.Chapter{}, VideoStreams: []videoStream{}, AudioStreams: []audioStream{},
 		VideoOnlyStreams: []videoStream{}, Subtitles: []youtube.Subtitle{}, PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{},
-		RelatedStreams: []youtube.VideoItem{}, Collections: []any{}, Parts: []any{}, EndScreenElements: []any{}}
+		RelatedStreams: []youtube.VideoItem{}, Collections: []any{}, Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}}
 	if hidden(youtube.VideoItem{URL: raw, UploaderURL: resp.UploaderURL, UploaderName: resp.UploaderName}) {
 		httpx.Error(w, r, http.StatusForbidden, "Channel is blocked", "content_blocked")
 		return

@@ -58,6 +58,7 @@ type Watch struct {
 	PlayableReason                  string
 	Playable                        bool
 	Restriction                     *Restriction
+	EndScreen                       []EndScreenItem
 }
 
 // FetchWatch asks the WEB player and next endpoints at once; the page needs both and neither waits for the other.
@@ -118,6 +119,7 @@ func parsePlayer(id string, p map[string]any) *Watch {
 		w.UploaderURL = ChannelURL(cid)
 	}
 	w.ThumbnailURL = LastURL(List(vd, "thumbnail", "thumbnails"))
+	w.EndScreen = parseEndScreen(p)
 	w.Duration, _ = strconv.ParseInt(Str(vd, "lengthSeconds"), 10, 64)
 	if v, err := strconv.ParseInt(Str(vd, "viewCount"), 10, 64); err == nil {
 		w.ViewCount = v

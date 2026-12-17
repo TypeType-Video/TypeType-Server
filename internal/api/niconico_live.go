@@ -55,6 +55,6 @@ func (s *Server) niconicoLive(w http.ResponseWriter, r *http.Request, raw, user 
 		Uploaded: -1, UploaderSubscriberCount: -1, Visibility: "public", Tags: []string{}, StreamType: "live_stream", IsLive: true, IsLiveContent: true,
 		HasLiveManifest: true, HlsURL: hls, StreamSegments: []youtube.Chapter{}, VideoStreams: []videoStream{}, AudioStreams: []audioStream{},
 		VideoOnlyStreams: []videoStream{}, Subtitles: []youtube.Subtitle{}, PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{},
-		RelatedStreams: []youtube.VideoItem{}, Collections: []any{}, Parts: []any{}, EndScreenElements: []any{}}
+		RelatedStreams: []youtube.VideoItem{}, Collections: []any{}, Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}}
 	httpx.JSON(w, http.StatusOK, resp)
 }

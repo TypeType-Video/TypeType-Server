@@ -102,7 +102,7 @@ func (s *Server) pluginStreamResponse(p *plugins.Plugin, raw string, v *plugins.
 		Category: v.Category, License: v.License, StreamType: item.StreamType, IsLive: v.IsLive, StreamSegments: []youtube.Chapter{},
 		VideoStreams: []videoStream{}, AudioStreams: []audioStream{}, VideoOnlyStreams: []videoStream{}, Subtitles: []youtube.Subtitle{},
 		PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{}, RelatedStreams: s.pluginItems(p, v.Related),
-		Collections: []any{}, Parts: []any{}, EndScreenElements: []any{}, StartPosition: startParam(raw)}
+		Collections: []any{}, Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}, StartPosition: startParam(raw)}
 	if v.DislikeCount > 0 {
 		resp.DislikeCount = v.DislikeCount
 	}

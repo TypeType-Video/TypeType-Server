@@ -100,11 +100,11 @@ type streamResponse struct {
 	IsPostLive                   bool                `json:"isPostLive"`
 	restriction                  *youtube.Restriction
 	tokenDown                    bool
-	IsLiveContent                bool  `json:"isLiveContent"`
-	HasLiveManifest              bool  `json:"hasLiveManifest"`
-	Collections                  []any `json:"collections"`
-	Parts                        []any `json:"parts"`
-	EndScreenElements            []any `json:"endScreenElements"`
+	IsLiveContent                bool                    `json:"isLiveContent"`
+	HasLiveManifest              bool                    `json:"hasLiveManifest"`
+	Collections                  []any                   `json:"collections"`
+	Parts                        []any                   `json:"parts"`
+	EndScreenElements            []youtube.EndScreenItem `json:"endScreenElements"`
 }
 
 var youtubeIDRe = regexp.MustCompile(`(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/|/v/)([A-Za-z0-9_-]{11})`)
@@ -410,7 +410,7 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		Visibility: "public", Tags: []string{}, StreamType: "video_stream", StreamSegments: []youtube.Chapter{},
 		VideoStreams: []videoStream{}, AudioStreams: []audioStream{}, VideoOnlyStreams: []videoStream{}, Subtitles: []youtube.Subtitle{},
 		PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{}, RelatedStreams: []youtube.VideoItem{},
-		Collections: []any{}, Parts: []any{}, EndScreenElements: []any{}, StartPosition: startParam(raw)}
+		Collections: []any{}, Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}, StartPosition: startParam(raw)}
 	if wt != nil {
 		resp.Title, resp.Description, resp.UploaderName, resp.UploaderURL = wt.Title, wt.Description, wt.UploaderName, wt.UploaderURL
 		resp.UploaderAvatarURL, resp.ThumbnailURL, resp.Duration = wt.UploaderAvatarURL, wt.ThumbnailURL, wt.Duration
@@ -427,6 +427,9 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		}
 		resp.Subtitles, resp.PreviewFrames = wt.Subtitles, wt.Frames
 		resp.IsLiveContent = wt.LiveContent
+		if wt.EndScreen != nil {
+			resp.EndScreenElements = wt.EndScreen
+		}
 	}
 	if youtubeSaysLive(wt != nil && wt.Title != "", wt != nil && wt.Live, in) {
 		resp.StreamType, resp.IsLive, resp.IsLiveContent = "live_stream", true, true
