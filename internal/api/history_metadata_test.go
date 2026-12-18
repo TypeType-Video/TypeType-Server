@@ -54,6 +54,22 @@ func TestHistoryKeepsWhatTheServerKnows(t *testing.T) {
 		t.Fatalf("saved %q %q %d %d", title, channel, views, at)
 	}
 
+	historyPageWaits = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond}
+	late := "https://www.youtube.com/watch?v=hhhhhhhhhh4"
+	w = httptest.NewRecorder()
+	s.historyAdd(w, httptest.NewRequest("POST", "/history", strings.NewReader(
+		`{"url":"`+late+`","title":"","thumbnail":"","channelName":"","channelUrl":"","duration":0,"progress":0}`)), user)
+	open("hhhhhhhhhh4", "Late page")
+	for range 100 {
+		if title, _, _, _, _ := row(late); title == "Late page" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if title, _, _, _, _ := row(late); title != "Late page" {
+		t.Fatalf("a page read after the viewing was saved: %q", title)
+	}
+
 	save := func(url, title string, views int64) {
 		if _, err := pool.Exec(ctx, `INSERT INTO history (id, user_id, url, title, thumbnail, channel_name, channel_url, duration, progress,
 watched_at, view_count) VALUES ($1, $5, $2, $3, 'https://i/t.jpg', 'Saved channel', '', 10, 5, 1, $4)`, user+url, url, title, views, user); err != nil {

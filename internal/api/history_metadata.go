@@ -8,6 +8,8 @@ import (
 	"typetype.dev/server/internal/store"
 )
 
+var historyPageWaits = []time.Duration{3 * time.Second, 10 * time.Second}
+
 const (
 	historyRepairBatch = 4
 	historyRepairWait  = 6 * time.Second
@@ -36,6 +38,7 @@ func (s *Server) openedStream(ctx context.Context, url string) *streamResponse {
 func (s *Server) completeHistory(ctx context.Context, user string, it *historyItem) {
 	r := s.openedStream(ctx, it.URL)
 	if r == nil {
+		go s.completeHistoryLater(user, it.URL)
 		return
 	}
 	s.applyMetadata(ctx, user, map[string]*streamResponse{it.URL: r})
@@ -45,6 +48,20 @@ func (s *Server) completeHistory(ctx context.Context, user string, it *historyIt
 	it.ChannelURL = cmp.Or(r.UploaderURL, it.ChannelURL)
 	it.ChannelAvatar = cmp.Or(r.UploaderAvatarURL, it.ChannelAvatar)
 	it.Duration = cmp.Or(max(r.Duration, 0), it.Duration)
+}
+
+// completeHistoryLater waits for the page: the apps start a video from its bootstrap, and save the viewing while the
+// server still reads the page itself.
+func (s *Server) completeHistoryLater(user, url string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for _, wait := range historyPageWaits {
+		time.Sleep(wait)
+		if r := s.openedStream(ctx, url); r != nil {
+			s.applyMetadata(ctx, user, map[string]*streamResponse{url: r})
+			return
+		}
+	}
 }
 
 // repairListed repairs in the background the listed viewings without a title or a channel.
@@ -67,20 +84,22 @@ func (s *Server) repairListed(user string, items []historyItem) {
 }
 
 // repairHistory looks up the viewings among urls that miss their title, channel, cover or views, a few at a time and
-// under the limit of the recommender's own requests. One that stays incomplete is left alone for a day.
+// under the limit of the recommender's own requests. One that stays without a name is tried again after an hour, without
+// its views after a day.
 func (s *Server) repairHistory(ctx context.Context, user string, urls []string) {
 	now := time.Now().UnixMilli()
-	rows, err := s.DB.Query(ctx, `SELECT url, max(title) FROM history WHERE user_id = $1 AND url = ANY($2) GROUP BY url
-HAVING max(metadata_refreshed_at) < $3 AND (bool_and(title = '' OR title LIKE 'YouTube video %') OR max(channel_name) = ''
-OR max(thumbnail) = '' OR max(view_count) <= 0)
-ORDER BY bool_and(title = '' OR title LIKE 'YouTube video %') DESC, max(watched_at) DESC LIMIT $4`, user, urls, now-24*3600*1000, historyRepairBatch)
+	rows, err := s.DB.Query(ctx, `SELECT url FROM (SELECT url, max(watched_at) AS at, max(metadata_refreshed_at) AS refreshed,
+bool_and(title = '' OR title LIKE 'YouTube video %') OR max(channel_name) = '' AS unnamed,
+max(thumbnail) = '' OR max(view_count) <= 0 AS partial FROM history WHERE user_id = $1 AND url = ANY($2) GROUP BY url) h
+WHERE unnamed AND refreshed < $3 OR partial AND refreshed < $4 ORDER BY unnamed DESC, at DESC LIMIT $5`,
+		user, urls, now-3600*1000, now-24*3600*1000, historyRepairBatch)
 	if err != nil {
 		return
 	}
 	var missing []string
 	for rows.Next() {
-		var url, title string
-		if rows.Scan(&url, &title) == nil {
+		var url string
+		if rows.Scan(&url) == nil {
 			missing = append(missing, url)
 		}
 	}
