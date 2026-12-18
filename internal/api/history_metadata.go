@@ -51,7 +51,7 @@ func (s *Server) completeHistory(ctx context.Context, user string, it *historyIt
 }
 
 // completeHistoryLater waits for the page: the apps start a video from its bootstrap, and save the viewing while the
-// server still reads the page itself.
+// server still reads the page itself. The page of a video that cannot be played is never kept, so it is looked up.
 func (s *Server) completeHistoryLater(user, url string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -62,6 +62,7 @@ func (s *Server) completeHistoryLater(user, url string) {
 			return
 		}
 	}
+	s.repairHistory(ctx, user, []string{url})
 }
 
 // repairListed repairs in the background the listed viewings without a title or a channel.

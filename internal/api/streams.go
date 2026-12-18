@@ -372,7 +372,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		if resp.IsLive && resp.HlsURL != "" {
 			resp.HlsURL = s.hlsPath(resp.HlsURL)
 		}
-		if len(resp.VideoOnlyStreams) == 0 && len(resp.AudioStreams) == 0 && len(resp.VideoStreams) == 0 && resp.HlsURL == "" {
+		// The server's own lookups want the title and the channel, which a video it cannot play still has.
+		described := internalLookup(r.Context()) && resp.Title != ""
+		if !described && len(resp.VideoOnlyStreams) == 0 && len(resp.AudioStreams) == 0 && len(resp.VideoStreams) == 0 && resp.HlsURL == "" {
 			if rs := resp.restriction; rs != nil && (rs.Code == "age_restricted" || rs.Code == "members_only") {
 				requiresSession.Store(id, true)
 				if s.hasYoutubeSession(r.Context(), user) {
