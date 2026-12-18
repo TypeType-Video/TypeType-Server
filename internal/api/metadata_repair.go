@@ -120,11 +120,20 @@ AND (` + t.url + ` NOT LIKE '` + twitchVideoPrefix + `%' OR title = '' OR thumbn
 			resolved[u] = again[u]
 		}
 	}
-	var gone []string
+	var gone, failed []string
 	for _, u := range urls {
-		if _, ok := resolved[u]; !ok && !slicesContains(retry, u) {
+		if _, ok := resolved[u]; ok {
+			continue
+		}
+		if slicesContains(retry, u) {
+			failed = append(failed, u)
+		} else {
 			gone = append(gone, u)
 		}
+	}
+	// A failed video goes behind the others, or a list with enough deleted videos would never reach the rest.
+	if len(failed) > 0 {
+		s.DB.Exec(ctx, "UPDATE "+t.table+" SET metadata_refreshed_at = $3 WHERE user_id = $1 AND "+t.url+" = ANY($2)", user, failed, now-23*3600*1000)
 	}
 	if len(gone) > 0 {
 		for _, st := range savedTables {
