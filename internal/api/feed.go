@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ type feedSnapshot struct {
 	videos      []youtube.VideoItem
 	sources     map[string][]string
 	retryAt     time.Time
+	partial     bool
 	notes       atomic.Pointer[notificationMemo]
 }
 
@@ -38,6 +40,7 @@ type feeds struct {
 	building  map[string]chan struct{}
 	again     map[string]bool
 	touched   map[string]time.Time
+	preparing map[string]feedPreparation
 	channels  sync.Map
 	channel   func(ctx context.Context, raw, page string) (*youtube.Channel, error)
 	gen       int64
@@ -48,7 +51,7 @@ type feeds struct {
 
 func newFeeds(s *Server) *feeds {
 	f := &feeds{s: s, channel: s.YT.Channel, current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{},
-		touched:   map[string]time.Time{},
+		touched: map[string]time.Time{}, preparing: map[string]feedPreparation{},
 		freshness: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_FRESHNESS_SECONDS", 720), 86400))) * time.Second,
 		activeWin: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_ACTIVE_WINDOW_SECONDS", 3600), 7*86400))) * time.Second}
 	f.queue = newFeedQueue(max(1, min(config.IntEnv("SUBSCRIPTION_FEED_MAX_CONCURRENT_FETCHES", 20), 20)), youtubeFeedPace, f.askChannel)
@@ -73,6 +76,7 @@ func (f *feeds) loop() {
 		for u, at := range f.touched {
 			if time.Since(at) > f.activeWin {
 				delete(f.touched, u)
+				delete(f.preparing, u)
 				f.queue.drop(u)
 				continue
 			}
@@ -163,8 +167,12 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 			tabs = append(tabs, u, liveTab(u))
 		}
 	}
+	if prev == nil || len(prev.videos) == 0 {
+		f.preparation(user, len(tabs)/2)
+	}
 	f.freshen(ctx, user, tabs, prev != nil)
 	asked := time.Now()
+	partial := slices.ContainsFunc(tabs, func(t string) bool { return f.known(t).at.IsZero() })
 	out := make([]outcome, 0, len(urls))
 	for _, u := range urls {
 		if !strings.Contains(u, "youtube.com") {
@@ -237,7 +245,7 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 		}
 		return feedKey(videos[i]) < feedKey(videos[j])
 	})
-	return &feedSnapshot{generatedAt: now, videos: videos, sources: sources, retryAt: retryAt}
+	return &feedSnapshot{generatedAt: now, videos: videos, sources: sources, retryAt: retryAt, partial: partial}
 }
 
 func liveTab(channel string) string { return strings.TrimRight(channel, "/") + "/streams" }
@@ -266,11 +274,6 @@ type feedCursor struct {
 
 func (s *Server) feedRoutes(rt *Router) {
 	rt.Handle("GET", "/subscriptions/feed", s.authed(s.subscriptionFeed))
-}
-
-func feedPreparing(w http.ResponseWriter, retry time.Duration) {
-	w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
-	httpx.JSON(w, http.StatusAccepted, map[string]any{"code": "subscription_feed_preparing", "retryAfterMs": retry.Milliseconds()})
 }
 
 func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user string) {
@@ -327,10 +330,13 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	f.touched[user] = time.Now()
 	cur, prev := f.current[user], f.previous[user]
 	_, building := f.building[user]
+	if cur != nil && (len(cur.videos) > 0 || cur.retryAt.IsZero()) {
+		delete(f.preparing, user)
+	}
 	f.mu.Unlock()
 	if cur == nil {
 		f.refresh(user)
-		feedPreparing(w, time.Second)
+		f.writePreparing(w, user, time.Second)
 		return
 	}
 	if !building && f.due(cur, time.Now()) {
@@ -339,7 +345,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	}
 	// Nothing read yet is not an empty feed: YouTube refused, and the channels are still in line.
 	if len(cur.videos) == 0 && !cur.retryAt.IsZero() {
-		feedPreparing(w, 5*time.Second)
+		f.writePreparing(w, user, 5*time.Second)
 		return
 	}
 	snap, start, skip := cur, 0, page*limit
@@ -407,7 +413,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 		next = &n
 	}
 	gen, at := snap.generation, snap.generatedAt
-	httpx.JSON(w, http.StatusOK, map[string]any{"videos": videos, "nextpage": next, "generation": gen, "generatedAt": at, "refreshing": building})
+	httpx.JSON(w, http.StatusOK, map[string]any{"videos": videos, "nextpage": next, "generation": gen, "generatedAt": at, "refreshing": building || snap.partial})
 }
 
 // feedPage walks the feed in the asked order from start, passes over skip kept videos, and stops one kept video past

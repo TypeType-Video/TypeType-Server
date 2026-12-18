@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 )
 
 func testFeeds() *feeds {
-	return &feeds{current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, freshness: 12 * time.Minute}
+	return &feeds{current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, preparing: map[string]feedPreparation{}, freshness: 12 * time.Minute}
 }
 
 func TestRefusedChannelWaitGrowsUpToTheFreshness(t *testing.T) {
@@ -126,6 +127,9 @@ func TestRefusedChannelComesBackWithoutWaitingForTheFreshness(t *testing.T) {
 	}
 	expire(13 * time.Minute)
 	answers[shy], refusing = []string{"c", "b"}, true
+	if first.partial {
+		t.Fatal("a feed with every channel read is called partial")
+	}
 	held := f.build(ctx, user, first)
 	if ids(held) != "a b" || held.retryAt.IsZero() || f.due(held, time.Now()) || !f.due(held, time.Now().Add(61*time.Second)) {
 		t.Fatalf("refused feed %q, retry at %v", ids(held), held.retryAt)
@@ -195,6 +199,7 @@ func TestAFeedNobodyCouldReadIsStillPreparing(t *testing.T) {
 	s, user, call := accountTest(t, func(s *Server, rt *Router) { rt.Handle("GET", "/subscriptions/feed", s.authed(s.subscriptionFeed)) })
 	f := testFeeds()
 	f.building, f.again, f.touched = map[string]chan struct{}{}, map[string]bool{}, map[string]time.Time{}
+	f.queue = newFeedQueue(1, testPace, func(string) bool { return false })
 	s.feeds = f
 	for name, c := range map[string]struct {
 		retryAt time.Time
@@ -204,5 +209,65 @@ func TestAFeedNobodyCouldReadIsStillPreparing(t *testing.T) {
 		if w := call("GET", "/subscriptions/feed", ""); w.Code != c.want {
 			t.Errorf("%s: answered %d, want %d", name, w.Code, c.want)
 		}
+	}
+}
+
+// TestAUserComingBackFindsTheFeedWhereItIs runs against the test database (TEST_DATABASE_URL): the server goes on reading
+// the channels of a user who left the page, and says how far it is.
+func TestAUserComingBackFindsTheFeedWhereItIs(t *testing.T) {
+	s, user, call := accountTest(t, func(s *Server, rt *Router) { rt.Handle("GET", "/subscriptions/feed", s.authed(s.subscriptionFeed)) })
+	const channels = 20
+	for i := range channels {
+		if _, err := s.DB.Exec(context.Background(), "INSERT INTO subscriptions (user_id, channel_url, name, avatar_url, subscribed_at) VALUES ($1, $2, 'c', '', 0)",
+			user, fmt.Sprintf("https://www.youtube.com/channel/UCback%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := testFeeds()
+	f.building, f.again, f.touched = map[string]chan struct{}{}, map[string]bool{}, map[string]time.Time{}
+	f.s, f.queue = s, newFeedQueue(1, feedPace{start: 40, top: 40, low: 40, hold: time.Second, longest: time.Second}, func(u string) bool { return f.askChannel(u) })
+	f.channel = func(_ context.Context, raw, _ string) (*youtube.Channel, error) {
+		return &youtube.Channel{Videos: []youtube.VideoItem{{ID: raw, URL: raw, Uploaded: time.Now().UnixMilli()}}}, nil
+	}
+	s.feeds = f
+	ask := func() (int, feedPreparingBody) {
+		w := call("GET", "/subscriptions/feed", "")
+		var b feedPreparingBody
+		json.Unmarshal(w.Body.Bytes(), &b)
+		return w.Code, b
+	}
+	ask()
+	time.Sleep(300 * time.Millisecond)
+	code, first := ask()
+	if code != 202 || first.Progress == nil || first.Progress.Channels != channels || first.Progress.RemainingMs <= 0 || first.Progress.Held {
+		t.Fatalf("first answer %d %+v", code, first.Progress)
+	}
+	time.Sleep(300 * time.Millisecond)
+	code, later := ask()
+	if code != 202 || later.Progress == nil || later.Progress.Left >= first.Progress.Left || later.Progress.ElapsedMs <= first.Progress.ElapsedMs {
+		t.Fatalf("coming back: %d %+v after %+v", code, later.Progress, first.Progress)
+	}
+	time.Sleep(time.Second)
+	if code, _ = ask(); code != 200 {
+		t.Fatalf("the feed was not ready: %d", code)
+	}
+}
+
+// TestAFeedMissingChannelsSaysSo runs against the test database (TEST_DATABASE_URL).
+func TestAFeedMissingChannelsSaysSo(t *testing.T) {
+	s, user, _ := accountTest(t, func(*Server, *Router) {})
+	const read, unread = "https://www.youtube.com/channel/UCread", "https://www.youtube.com/channel/UCunread"
+	for _, u := range []string{read, unread} {
+		if _, err := s.DB.Exec(context.Background(), "INSERT INTO subscriptions (user_id, channel_url, name, avatar_url, subscribed_at) VALUES ($1, $2, 'c', '', 0)", user, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := testFeeds()
+	f.s, f.queue = s, newFeedQueue(1, feedPace{start: 1, top: 1, low: 1, hold: time.Hour, longest: time.Hour}, func(string) bool { return true })
+	fresh := channelVideos{ok: true, at: time.Now(), videos: []youtube.VideoItem{{ID: "v", URL: "v", Uploaded: time.Now().UnixMilli()}}}
+	f.channels.Store(read, fresh)
+	f.channels.Store(liveTab(read), channelVideos{ok: true, at: time.Now()})
+	if snap := f.build(context.Background(), user, nil); len(snap.videos) != 1 || !snap.partial || snap.retryAt.IsZero() {
+		t.Fatalf("%d videos, partial %v, retry at %v", len(snap.videos), snap.partial, snap.retryAt)
 	}
 }

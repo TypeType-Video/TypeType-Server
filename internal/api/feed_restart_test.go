@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"typetype.dev/server/internal/cache"
+	"typetype.dev/server/internal/config"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -61,5 +63,32 @@ func TestAnAnswerSurvivesARestart(t *testing.T) {
 	cv, ok := unpackChannel(raw)
 	if !ok || !cv.ok || cv.at.UnixMilli() != at.UnixMilli() || len(cv.videos) != 1 || cv.videos[0].ID != "video" || cv.videos[0].Uploaded != 5 {
 		t.Fatalf("read back %+v", cv)
+	}
+}
+
+// TestANewServerPreparesAFeed runs against the test services: a real server, not feeds put together by a test.
+func TestANewServerPreparesAFeed(t *testing.T) {
+	redis := os.Getenv("TEST_DRAGONFLY_URL")
+	if redis == "" {
+		t.Skip("TEST_DRAGONFLY_URL not set")
+	}
+	s, user, _ := accountTest(t, func(*Server, *Router) {})
+	c, err := cache.Open(redis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	if _, err := s.DB.Exec(context.Background(), "INSERT INTO subscriptions (user_id, channel_url, name, avatar_url, subscribed_at) VALUES ($1, $2, 'c', '', 0)", user, "https://www.youtube.com/channel/UC"+user); err != nil {
+		t.Fatal(err)
+	}
+	f := New(&config.Config{YoutubeProxyURL: "http://127.0.0.1:1"}, s.DB, c, slog.New(slog.DiscardHandler)).feeds
+	f.channel = func(context.Context, string, string) (*youtube.Channel, error) {
+		return &youtube.Channel{Videos: []youtube.VideoItem{{ID: "v", URL: "v", Uploaded: time.Now().UnixMilli()}}}, nil
+	}
+	<-f.refresh(user)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if snap := f.current[user]; snap == nil || len(snap.videos) != 1 || f.preparing[user].channels != 1 {
+		t.Fatalf("feed %+v, preparation %+v", snap, f.preparing[user])
 	}
 }
