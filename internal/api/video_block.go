@@ -88,8 +88,8 @@ func (s *Server) videoBlock(ctx context.Context, id string, err error) *youtube.
 		s.blocks.put(id, nil)
 		return nil
 	}
-	if fromExit(web) && !s.exitServes(ctx, id) {
-		s.acceptance.exitRefused()
+	if s.exitRefuses(ctx, id, web) {
+		s.acceptance.exitRefused(id, web)
 		return nil
 	}
 	s.blocks.put(id, web)

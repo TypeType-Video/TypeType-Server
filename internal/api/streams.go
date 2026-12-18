@@ -382,8 +382,8 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 					return
 				}
 			}
-			if resp.restriction != nil && fromExit(resp.restriction) && s.acceptance.trouble() == youtubeOK && !s.exitServes(r.Context(), id) {
-				s.acceptance.exitRefused()
+			if s.acceptance.trouble() == youtubeOK && s.exitRefuses(r.Context(), id, resp.restriction) {
+				s.acceptance.exitRefused(id, resp.restriction)
 			}
 			if resp.restriction != nil && fromExit(resp.restriction) && s.writeTrouble(w, r, id) {
 				return
