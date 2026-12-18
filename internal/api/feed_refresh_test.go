@@ -188,3 +188,21 @@ func TestComingBackShowsTheNewVideos(t *testing.T) {
 		}
 	}
 }
+
+// TestAFeedNobodyCouldReadIsStillPreparing runs against the test database (TEST_DATABASE_URL): a new account must not be
+// told it has no videos because YouTube refused the server.
+func TestAFeedNobodyCouldReadIsStillPreparing(t *testing.T) {
+	s, user, call := accountTest(t, func(s *Server, rt *Router) { rt.Handle("GET", "/subscriptions/feed", s.authed(s.subscriptionFeed)) })
+	f := testFeeds()
+	f.building, f.again, f.touched = map[string]chan struct{}{}, map[string]bool{}, map[string]time.Time{}
+	s.feeds = f
+	for name, c := range map[string]struct {
+		retryAt time.Time
+		want    int
+	}{"refused": {time.Now().Add(time.Minute), 202}, "channels without videos": {time.Time{}, 200}} {
+		f.current[user] = &feedSnapshot{generation: 1, generatedAt: time.Now().UnixMilli(), retryAt: c.retryAt}
+		if w := call("GET", "/subscriptions/feed", ""); w.Code != c.want {
+			t.Errorf("%s: answered %d, want %d", name, w.Code, c.want)
+		}
+	}
+}

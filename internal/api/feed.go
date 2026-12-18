@@ -18,8 +18,6 @@ import (
 	"typetype.dev/server/internal/youtube"
 )
 
-const feedPreparingRetryMs = 1000
-
 type feedSnapshot struct {
 	generation  int64
 	generatedAt int64
@@ -270,6 +268,11 @@ func (s *Server) feedRoutes(rt *Router) {
 	rt.Handle("GET", "/subscriptions/feed", s.authed(s.subscriptionFeed))
 }
 
+func feedPreparing(w http.ResponseWriter, retry time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
+	httpx.JSON(w, http.StatusAccepted, map[string]any{"code": "subscription_feed_preparing", "retryAfterMs": retry.Milliseconds()})
+}
+
 func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user string) {
 	q := r.URL.Query()
 	group := q.Get("groupId")
@@ -327,13 +330,17 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	f.mu.Unlock()
 	if cur == nil {
 		f.refresh(user)
-		w.Header().Set("Retry-After", "1")
-		httpx.JSON(w, http.StatusAccepted, map[string]any{"code": "subscription_feed_preparing", "retryAfterMs": feedPreparingRetryMs})
+		feedPreparing(w, time.Second)
 		return
 	}
 	if !building && f.due(cur, time.Now()) {
 		f.refresh(user)
 		building = true
+	}
+	// Nothing read yet is not an empty feed: YouTube refused, and the channels are still in line.
+	if len(cur.videos) == 0 && !cur.retryAt.IsZero() {
+		feedPreparing(w, 5*time.Second)
+		return
 	}
 	snap, start, skip := cur, 0, page*limit
 	if cursorRaw != "" {
