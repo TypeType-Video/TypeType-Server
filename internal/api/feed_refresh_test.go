@@ -1,0 +1,133 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"typetype.dev/server/internal/youtube"
+)
+
+func testFeeds() *feeds {
+	return &feeds{current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, freshness: 12 * time.Minute}
+}
+
+func TestRefusedChannelWaitGrowsUpToTheFreshness(t *testing.T) {
+	f := testFeeds()
+	for refusals, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 4: 8 * time.Minute, 5: 12 * time.Minute, 90: 12 * time.Minute} {
+		if got := f.channelWait(channelVideos{refusals: refusals}); got != want {
+			t.Errorf("wait after %d refusals = %v, want %v", refusals, got, want)
+		}
+	}
+	if got := f.channelWait(channelVideos{ok: true}); got != f.freshness {
+		t.Errorf("wait after an answer = %v, want %v", got, f.freshness)
+	}
+}
+
+func TestFeedIsDueWhenARefusedChannelMayBeAskedAgain(t *testing.T) {
+	f := testFeeds()
+	now := time.Now()
+	built := now.Add(-2 * time.Minute)
+	answered := channelVideos{ok: true, at: built}
+	refused := channelVideos{refusals: 1, at: built}
+	again := channelVideos{refusals: 3, at: built}
+	for name, c := range map[string]struct {
+		main, live channelVideos
+		built      time.Time
+		want       bool
+	}{
+		"every channel answered":  {answered, answered, built, false},
+		"refused once":            {refused, answered, built, true},
+		"refused on the live tab": {answered, refused, built, true},
+		"refused three times":     {again, answered, built, false},
+		"older than fresh":        {answered, answered, now.Add(-13 * time.Minute), true},
+	} {
+		snap := &feedSnapshot{generatedAt: c.built.UnixMilli(), retryAt: earliest(f.retryAt(c.main), f.retryAt(c.live))}
+		if got := f.due(snap, now); got != c.want {
+			t.Errorf("%s: due = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestUnchangedFeedKeepsItsGeneration(t *testing.T) {
+	f := testFeeds()
+	list := func(ids ...string) *feedSnapshot {
+		s := &feedSnapshot{}
+		for _, id := range ids {
+			s.videos = append(s.videos, youtube.VideoItem{ID: id})
+		}
+		return s
+	}
+	first, same, newer := list("b", "a"), list("b", "a"), list("c", "b", "a")
+	f.publish("u", nil, first)
+	f.publish("u", first, same)
+	if same.generation != first.generation || f.current["u"] != same || f.previous["u"] != nil {
+		t.Fatalf("an unchanged feed moved to generation %d from %d", same.generation, first.generation)
+	}
+	f.publish("u", same, newer)
+	if newer.generation == first.generation || f.previous["u"] != same {
+		t.Fatalf("a feed with a new video kept generation %d", newer.generation)
+	}
+}
+
+// TestRefusedChannelComesBackWithoutWaitingForTheFreshness runs against the test database (TEST_DATABASE_URL).
+func TestRefusedChannelComesBackWithoutWaitingForTheFreshness(t *testing.T) {
+	s, user, _ := accountTest(t, func(*Server, *Router) {})
+	ctx := context.Background()
+	const steady, shy = "https://www.youtube.com/channel/UCsteady", "https://www.youtube.com/channel/UCshy"
+	for _, u := range []string{steady, shy} {
+		if _, err := s.DB.Exec(ctx, "INSERT INTO subscriptions (user_id, channel_url, name, avatar_url, subscribed_at) VALUES ($1, $2, 'c', '', 0)", user, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answers, calls, refusing := map[string][]string{steady: {"a"}, shy: {"b"}}, map[string]int{}, false
+	f := testFeeds()
+	f.s, f.slots = s, make(chan struct{}, 1)
+	f.channel = func(_ context.Context, raw, _ string) (*youtube.Channel, error) {
+		calls[raw]++
+		if refusing && raw == shy {
+			return nil, errors.New("innertube status 429 on browse")
+		}
+		ch := &youtube.Channel{}
+		for _, id := range answers[raw] {
+			ch.Videos = append(ch.Videos, youtube.VideoItem{ID: id, URL: "https://www.youtube.com/watch?v=" + id})
+		}
+		return ch, nil
+	}
+	ids := func(snap *feedSnapshot) string {
+		var out []string
+		for _, v := range snap.videos {
+			out = append(out, v.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	expire := func(age time.Duration) {
+		f.channels.Range(func(k, v any) bool {
+			cv := v.(channelVideos)
+			cv.at = cv.at.Add(-age)
+			f.channels.Store(k, cv)
+			return true
+		})
+	}
+	first := f.build(ctx, user, nil)
+	if ids(first) != "a b" || !first.retryAt.IsZero() {
+		t.Fatalf("first feed %q, retry at %v", ids(first), first.retryAt)
+	}
+	expire(13 * time.Minute)
+	answers[shy], refusing = []string{"c", "b"}, true
+	held := f.build(ctx, user, first)
+	if ids(held) != "a b" || held.retryAt.IsZero() || f.due(held, time.Now()) || !f.due(held, time.Now().Add(61*time.Second)) {
+		t.Fatalf("refused feed %q, retry at %v", ids(held), held.retryAt)
+	}
+	asked := calls[steady]
+	expire(61 * time.Second)
+	refusing = false
+	if back := f.build(ctx, user, held); ids(back) != "a b c" || !back.retryAt.IsZero() {
+		t.Fatalf("feed after the retry %q, retry at %v", ids(back), back.retryAt)
+	}
+	if calls[steady] != asked {
+		t.Fatalf("the retry asked an answering channel again")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -25,13 +26,16 @@ type feedSnapshot struct {
 	generatedAt int64
 	videos      []youtube.VideoItem
 	sources     map[string][]string
+	retryAt     time.Time
 	notes       atomic.Pointer[notificationMemo]
 }
 
+// channelVideos is the last answer of a channel tab; a refused one counts its refusals in a row.
 type channelVideos struct {
-	videos []youtube.VideoItem
-	ok     bool
-	at     time.Time
+	videos   []youtube.VideoItem
+	ok       bool
+	at       time.Time
+	refusals int
 }
 
 // feeds builds each user's subscription feed from the first page of every subscribed channel (and its live tab),
@@ -46,6 +50,7 @@ type feeds struct {
 	again     map[string]bool
 	touched   map[string]time.Time
 	channels  sync.Map
+	channel   func(ctx context.Context, raw, page string) (*youtube.Channel, error)
 	gen       int64
 	slots     chan struct{}
 	freshness time.Duration
@@ -53,7 +58,7 @@ type feeds struct {
 }
 
 func newFeeds(s *Server) *feeds {
-	f := &feeds{s: s, current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{},
+	f := &feeds{s: s, channel: s.YT.Channel, current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{},
 		touched: map[string]time.Time{}, slots: make(chan struct{}, max(1, min(config.IntEnv("SUBSCRIPTION_FEED_MAX_CONCURRENT_FETCHES", 20), 20))),
 		freshness: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_FRESHNESS_SECONDS", 720), 86400))) * time.Second,
 		activeWin: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_ACTIVE_WINDOW_SECONDS", 3600), 7*86400))) * time.Second}
@@ -80,7 +85,7 @@ func (f *feeds) loop() {
 				delete(f.touched, u)
 				continue
 			}
-			if c := f.current[u]; c == nil || time.Since(time.UnixMilli(c.generatedAt)) > f.freshness {
+			if c := f.current[u]; c == nil || f.due(c, time.Now()) {
 				due = append(due, u)
 			}
 		}
@@ -120,12 +125,7 @@ func (f *feeds) refresh(user string) chan struct{} {
 			return
 		}
 		f.mu.Lock()
-		f.gen++
-		snap.generation = f.gen
-		if prev != nil {
-			f.previous[user] = prev
-		}
-		f.current[user] = snap
+		f.publish(user, prev, snap)
 		f.mu.Unlock()
 	}()
 	return ch
@@ -141,22 +141,26 @@ func (f *feeds) invalidate(user string) {
 }
 
 func (f *feeds) fetch(ctx context.Context, url string) channelVideos {
+	var last channelVideos
 	if v, ok := f.channels.Load(url); ok {
-		cv := v.(channelVideos)
-		if cv.ok && time.Since(cv.at) < f.freshness {
-			return cv
+		last = v.(channelVideos)
+		if time.Since(last.at) < f.channelWait(last) {
+			return last
 		}
 	}
 	f.slots <- struct{}{}
 	defer func() { <-f.slots }()
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ch, err := f.s.YT.Channel(cctx, url, "")
+	ch, err := f.channel(cctx, url, "")
 	cv := channelVideos{ok: err == nil, at: time.Now()}
 	if err == nil {
 		cv.videos = ch.Videos
-		f.channels.Store(url, cv)
+	} else {
+		cv.refusals = last.refusals + 1
+		slog.Warn("subscription channel", "url", url, "refusals", cv.refusals, "err", err)
 	}
+	f.channels.Store(url, cv)
 	return cv
 }
 
@@ -182,14 +186,15 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 		}
 	}
 	type outcome struct {
-		url    string
-		videos []youtube.VideoItem
+		url     string
+		videos  []youtube.VideoItem
+		retryAt time.Time
 	}
 	out := make(chan outcome, len(urls))
 	var wg sync.WaitGroup
 	for _, u := range urls {
 		if !strings.Contains(u, "youtube.com") {
-			out <- outcome{u, carried[u]}
+			out <- outcome{u, carried[u], time.Time{}}
 			continue
 		}
 		wg.Add(1)
@@ -222,7 +227,7 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 					}
 				}
 			}
-			out <- outcome{u, vids}
+			out <- outcome{u, vids, earliest(f.retryAt(main), f.retryAt(live))}
 		}(u)
 	}
 	wg.Wait()
@@ -230,7 +235,9 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 	byKey := map[string]youtube.VideoItem{}
 	order := []string{}
 	sources := map[string][]string{}
+	var retryAt time.Time
 	for o := range out {
+		retryAt = earliest(retryAt, o.retryAt)
 		fallback := db.CanonicalChannelURL(o.url)
 		for _, v := range o.videos {
 			if v.UploaderURL == "" {
@@ -273,7 +280,7 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 		}
 		return feedKey(videos[i]) < feedKey(videos[j])
 	})
-	return &feedSnapshot{generatedAt: now, videos: videos, sources: sources}
+	return &feedSnapshot{generatedAt: now, videos: videos, sources: sources, retryAt: retryAt}
 }
 
 type feedCursor struct {
@@ -349,7 +356,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 		httpx.JSON(w, http.StatusAccepted, map[string]any{"code": "subscription_feed_preparing", "retryAfterMs": feedPreparingRetryMs})
 		return
 	}
-	if time.Since(time.UnixMilli(cur.generatedAt)) > f.freshness {
+	if f.due(cur, time.Now()) {
 		f.refresh(user)
 		building = true
 	}
