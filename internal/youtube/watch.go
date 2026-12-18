@@ -251,6 +251,11 @@ func parseNext(w *Watch, n map[string]any, now time.Time) {
 			if w.LikeCount < 0 {
 				w.LikeCount = likesFromPrimary(pri)
 			}
+			if w.Uploaded < 0 {
+				if t, ok := shownDate(pri, now); ok {
+					w.Uploaded, w.UploadDate = t.UnixMilli(), t.UTC().Format(time.RFC3339)
+				}
+			}
 		}
 		if sec := Obj(r, "videoSecondaryInfoRenderer"); sec != nil {
 			owner := Obj(sec, "owner", "videoOwnerRenderer")
