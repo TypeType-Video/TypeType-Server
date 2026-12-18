@@ -44,7 +44,13 @@ type warmup struct {
 }
 
 func newWarmup(s *Server) *warmup {
-	return &warmup{s: s, cache: newStartCache(), permits: make(chan struct{}, warmParallel), tables: map[string][][2]int64{}, chain: newHLSChain()}
+	w := &warmup{s: s, cache: newStartCache(), permits: make(chan struct{}, warmParallel), tables: map[string][][2]int64{}, chain: newHLSChain()}
+	go func() {
+		for now := range time.Tick(w.cache.ttl / 4) {
+			w.cache.expire(now)
+		}
+	}()
+	return w
 }
 
 func (w *warmup) acquire(ctx context.Context) bool {

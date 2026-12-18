@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"slices"
 	"testing"
+	"time"
 )
 
 func sidxBox(version byte, first uint64, sizes ...uint32) []byte {
@@ -81,5 +82,16 @@ func TestHLSChain(t *testing.T) {
 	}
 	if got := c.following(h("a1")); !slices.Equal(got, []string{h("a2")}) {
 		t.Fatalf("a1 -> %v", got)
+	}
+}
+
+func TestExpiredStartsAreFreedWithoutBeingAsked(t *testing.T) {
+	c := newStartCache()
+	c.put("old", &startEntry{bytes: make([]byte, 100)})
+	c.put("new", &startEntry{bytes: make([]byte, 10)})
+	c.entries["old"].Value.(*startEntry).stored = time.Now().Add(-c.ttl - time.Second)
+	c.expire(time.Now())
+	if c.bytes != 10 || c.lru.Len() != 1 || c.get("new") == nil {
+		t.Errorf("%d bytes in %d entries left", c.bytes, c.lru.Len())
 	}
 }
