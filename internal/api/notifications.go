@@ -79,11 +79,10 @@ func serviceName(id int) string {
 func (s *Server) notifications(r *http.Request, user string) ([]notificationItem, []bool, bool, error) {
 	ctx := r.Context()
 	s.feeds.mu.Lock()
-	snap := s.feeds.current[user]
 	s.feeds.touched[user] = time.Now()
 	s.feeds.mu.Unlock()
+	snap := s.feeds.await(ctx, user)
 	if snap == nil {
-		s.feeds.refresh(user)
 		return nil, nil, false, nil
 	}
 	enabled := map[string]bool{}

@@ -20,7 +20,6 @@ const (
 	feedQuietAfter   = 30 * 24 * time.Hour
 	feedQuietWait    = time.Hour
 	feedFirstWait    = 30 * time.Second
-	feedKnownWait    = 2 * time.Second
 	feedPendingRetry = time.Minute
 )
 
@@ -65,9 +64,10 @@ func (f *feeds) nextAsk(cv channelVideos, now time.Time) time.Time {
 }
 
 func (f *feeds) known(url string) channelVideos {
-	v, _ := f.channels.Load(url)
-	cv, _ := v.(channelVideos)
-	return cv
+	if h, ok := f.held(url); ok {
+		return h.channelVideos
+	}
+	return channelVideos{}
 }
 
 // recall reads the answers kept from before a restart, so a new server starts from them instead of asking every
@@ -79,7 +79,7 @@ func (f *feeds) recall(ctx context.Context, urls []string) {
 	slots := make(chan struct{}, 16)
 	var wg sync.WaitGroup
 	for _, u := range urls {
-		if _, ok := f.channels.Load(u); ok {
+		if _, ok := f.held(u); ok {
 			continue
 		}
 		slots <- struct{}{}
@@ -90,7 +90,7 @@ func (f *feeds) recall(ctx context.Context, urls []string) {
 				return
 			}
 			if cv, ok := unpackChannel(raw); ok {
-				f.channels.LoadOrStore(u, cv)
+				f.channels.LoadOrStore(u, holdChannel(cv))
 			}
 		})
 	}
@@ -140,11 +140,11 @@ func (f *feeds) askChannel(url string) bool {
 		last := f.known(url)
 		cv := channelVideos{videos: last.videos, at: time.Now(), refusals: last.refusals + 1}
 		slog.Warn("subscription channel", "url", url, "refusals", cv.refusals, "err", err)
-		f.channels.Store(url, cv)
+		f.channels.Store(url, holdChannel(cv))
 		return false
 	}
 	cv := channelVideos{videos: ch.Videos, ok: true, at: time.Now()}
-	f.channels.Store(url, cv)
+	f.channels.Store(url, holdChannel(cv))
 	if f.s.Cache != nil {
 		if raw, err := packChannel(cv); err == nil {
 			f.s.Cache.Set(ctx, feedChannelKey+url, raw, feedChannelKept)
@@ -153,9 +153,10 @@ func (f *feeds) askChannel(url string) bool {
 	return false
 }
 
-// freshen has the line ask every tab whose answer is too old, and waits for it: a moment when the feed can already be
-// shown from what is known, longer when channels were never read. What is left is asked behind the feed.
-func (f *feeds) freshen(ctx context.Context, user string, tabs []string, shown bool) {
+// freshen has the line ask every tab whose answer is too old, and waits for it. What is left is asked behind the feed.
+// A feed that is not in memory but whose channels are all known does not wait: it is built as it was, and the time
+// returned, the one of its oldest answer, has it refreshed next.
+func (f *feeds) freshen(ctx context.Context, user string, tabs []string, prev *feedSnapshot) time.Time {
 	f.recall(ctx, tabs)
 	var never, old []string
 	for _, t := range tabs {
@@ -169,16 +170,24 @@ func (f *feeds) freshen(ctx context.Context, user string, tabs []string, shown b
 			old = append(old, t)
 		}
 	}
-	if len(never)+len(old) == 0 {
-		return
+	if prev == nil && len(never) > 0 || prev != nil && len(prev.videos) == 0 {
+		f.preparation(user, len(tabs)/2)
 	}
-	wait := feedFirstWait
-	if len(never) == 0 && !shown {
-		wait = feedKnownWait
+	if len(never)+len(old) == 0 {
+		return time.Time{}
+	}
+	answered := f.queue.put(user, append(never, old...))
+	if prev == nil && len(never) == 0 {
+		var oldest time.Time
+		for _, t := range old {
+			oldest = earliest(oldest, f.known(t).at)
+		}
+		return oldest
 	}
 	select {
-	case <-f.queue.put(user, append(never, old...)):
-	case <-time.After(wait):
+	case <-answered:
+	case <-time.After(feedFirstWait):
 	case <-ctx.Done():
 	}
+	return time.Time{}
 }

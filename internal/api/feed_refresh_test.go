@@ -13,7 +13,9 @@ import (
 )
 
 func testFeeds() *feeds {
-	return &feeds{current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, preparing: map[string]feedPreparation{}, freshness: 12 * time.Minute}
+	return &feeds{current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, preparing: map[string]feedPreparation{},
+		building: map[string]chan struct{}{}, again: map[string]bool{}, touched: map[string]time.Time{}, stay: map[string]time.Time{},
+		freshness: 12 * time.Minute, activeWin: time.Hour}
 }
 
 func TestRefusedChannelWaitGrowsUpToTheFreshness(t *testing.T) {
@@ -115,9 +117,9 @@ func TestRefusedChannelComesBackWithoutWaitingForTheFreshness(t *testing.T) {
 	}
 	expire := func(age time.Duration) {
 		f.channels.Range(func(k, v any) bool {
-			cv := v.(channelVideos)
+			cv := v.(*heldChannel).channelVideos
 			cv.at = cv.at.Add(-age)
-			f.channels.Store(k, cv)
+			f.channels.Store(k, holdChannel(cv))
 			return true
 		})
 	}
@@ -265,8 +267,8 @@ func TestAFeedMissingChannelsSaysSo(t *testing.T) {
 	f := testFeeds()
 	f.s, f.queue = s, newFeedQueue(1, feedPace{start: 1, top: 1, low: 1, hold: time.Hour, longest: time.Hour}, func(string) bool { return true })
 	fresh := channelVideos{ok: true, at: time.Now(), videos: []youtube.VideoItem{{ID: "v", URL: "v", Uploaded: time.Now().UnixMilli()}}}
-	f.channels.Store(read, fresh)
-	f.channels.Store(liveTab(read), channelVideos{ok: true, at: time.Now()})
+	f.channels.Store(read, holdChannel(fresh))
+	f.channels.Store(liveTab(read), holdChannel(channelVideos{ok: true, at: time.Now()}))
 	if snap := f.build(context.Background(), user, nil); len(snap.videos) != 1 || !snap.partial || snap.retryAt.IsZero() {
 		t.Fatalf("%d videos, partial %v, retry at %v", len(snap.videos), snap.partial, snap.retryAt)
 	}

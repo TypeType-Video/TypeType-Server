@@ -27,8 +27,9 @@ func (f *feeds) due(c *feedSnapshot, now time.Time) bool {
 // catchUp rebuilds a feed nobody kept fresh while its user was away, and waits a moment for it: served as it was, it
 // would show the videos of the previous visit. A feed too long to rebuild in that time is served old and refreshing.
 func (f *feeds) catchUp(ctx context.Context, user string) {
+	cur := f.await(ctx, user)
 	f.mu.Lock()
-	cur, built := f.current[user], f.building[user]
+	built := f.building[user]
 	f.mu.Unlock()
 	if cur == nil || time.Since(time.UnixMilli(cur.generatedAt)) <= f.freshness {
 		return

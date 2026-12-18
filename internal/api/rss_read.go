@@ -95,12 +95,7 @@ func (s *Server) readRss(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.feeds.mu.Lock()
-	snap := s.feeds.current[feed.userID]
-	s.feeds.mu.Unlock()
-	if snap == nil {
-		s.feeds.refresh(feed.userID)
-	}
+	snap := s.feeds.await(ctx, feed.userID)
 	var scope map[string]bool
 	if feed.Scope == "channels" {
 		scope = map[string]bool{}

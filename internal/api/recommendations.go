@@ -154,9 +154,7 @@ func tag(vs []youtube.VideoItem, src recommend.Source, svc int) []recommend.Tagg
 // only ever runs in the background.
 func (p *recPools) subscriptionVideos(user string, limit int, full bool) []youtube.VideoItem {
 	f := p.s.feeds
-	f.mu.Lock()
-	cur := f.current[user]
-	f.mu.Unlock()
+	cur := f.await(context.Background(), user)
 	if cur == nil && full {
 		select {
 		case <-f.refresh(user):
