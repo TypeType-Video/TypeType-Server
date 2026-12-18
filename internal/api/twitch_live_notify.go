@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"typetype.dev/server/internal/config"
 	"typetype.dev/server/internal/httpx"
+	"typetype.dev/server/internal/youtube"
 )
 
 const (
@@ -169,7 +171,7 @@ WHERE p.user_id = l.user_id AND p.channel_login = lower(l.channel_login) AND NOT
 		sum := sha256.Sum256([]byte(twitchLiveType + "|" + n.StreamID))
 		it.ID, it.Type, it.ServiceID, it.ServiceName = hex.EncodeToString(sum[:]), twitchLiveType, -1, "Twitch"
 		it.ChannelURL = "https://www.twitch.tv/" + n.Login
-		it.Live = &n
+		it.Live, it.Video = &n, &youtube.VideoItem{}
 		items = append(items, it)
 	}
 	return items, rows.Err()

@@ -79,12 +79,11 @@ func TestGroupsHiddenFromAll(t *testing.T) {
 		t.Fatalf("membership: %d %s", w.Code, w.Body)
 	}
 	now := time.Now().UnixMilli()
-	video := func(id, channel string) youtube.VideoItem {
-		return youtube.VideoItem{ID: id, URL: "https://www.youtube.com/watch?v=" + id, UploaderURL: channel}
+	video := func(id string, from ...string) feedVideo {
+		return feedVideo{&youtube.VideoItem{ID: id, URL: "https://www.youtube.com/watch?v=" + id, UploaderURL: from[0]}, from}
 	}
 	s.feeds = &feeds{s: s, current: map[string]*feedSnapshot{userID: {generation: 1, generatedAt: now,
-		videos:  []youtube.VideoItem{video("n1", noisy), video("q1", quiet), video("both", noisy)},
-		sources: map[string][]string{"https://www.youtube.com/watch?v=n1": {noisy}, "https://www.youtube.com/watch?v=q1": {quiet}, "https://www.youtube.com/watch?v=both": {noisy, quiet}}}},
+		videos: []feedVideo{video("n1", noisy), video("q1", quiet), video("both", noisy, quiet)}}},
 		previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{}, touched: map[string]time.Time{}, freshness: time.Hour}
 	ids := func(query string) string {
 		w := call("GET", "/subscriptions/feed"+query, "")

@@ -43,18 +43,18 @@ func (f *feedSnapshot) buildNotificationItems(enabled map[string]bool) []notific
 		seen := map[string]bool{}
 		canon := map[string]string{}
 		for _, v := range f.videos {
-			sources := f.sources[feedKey(v)]
+			sources := v.sources
 			if len(sources) == 0 {
 				sources = []string{v.UploaderURL}
 			}
 			if !anyIn(sources, enabled, canon) {
 				continue
 			}
-			created := publishedMillis(v)
+			created := publishedMillis(*v.VideoItem)
 			if created <= 0 {
 				continue
 			}
-			sid := videoServiceID(v)
+			sid := videoServiceID(*v.VideoItem)
 			channel := strings.TrimSpace(v.UploaderURL)
 			if channel == "" {
 				channel = strings.TrimSpace(v.UploaderAvatarURL)
@@ -77,7 +77,7 @@ func (f *feedSnapshot) buildNotificationItems(enabled map[string]bool) []notific
 			sum := sha256.Sum256([]byte(key))
 			items = append(items, notificationItem{ID: hex.EncodeToString(sum[:]), Type: "subscription_new_video",
 				Title: v.UploaderName + " uploaded a new video", CreatedAt: created, PublishedAt: created, ChannelURL: v.UploaderURL,
-				ChannelName: v.UploaderName, ChannelAvatarURL: v.UploaderAvatarURL, ServiceID: sid, ServiceName: serviceName(sid), Video: v})
+				ChannelName: v.UploaderName, ChannelAvatarURL: v.UploaderAvatarURL, ServiceID: sid, ServiceName: serviceName(sid), Video: v.VideoItem})
 		}
 		sort.SliceStable(items, func(i, j int) bool { return items[i].CreatedAt > items[j].CreatedAt })
 	}

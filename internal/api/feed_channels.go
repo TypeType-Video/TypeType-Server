@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"typetype.dev/server/internal/db"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -90,11 +92,36 @@ func (f *feeds) recall(ctx context.Context, urls []string) {
 				return
 			}
 			if cv, ok := unpackChannel(raw); ok {
+				settleVideos(u, cv.videos)
 				f.channels.LoadOrStore(u, holdChannel(cv))
 			}
 		})
 	}
 	wg.Wait()
+}
+
+// settleVideos completes a tab's videos before feeds share them. A tab repeats the same channel and the same address on
+// every video: one copy of each text is kept.
+func settleVideos(tab string, videos []youtube.VideoItem) {
+	channel, live := strings.CutSuffix(tab, "/streams")
+	once := map[string]string{}
+	share := func(text *string) {
+		if kept, ok := once[*text]; ok {
+			*text = kept
+			return
+		}
+		once[*text] = *text
+	}
+	for i := range videos {
+		v := &videos[i]
+		v.IsLiveContent = v.IsLiveContent || live
+		if v.UploaderURL == "" {
+			v.UploaderURL = db.CanonicalChannelURL(channel)
+		}
+		for _, text := range []*string{&v.URL, &v.ID, &v.UploaderURL, &v.UploaderName, &v.UploaderAvatarURL, &v.StreamType, &v.UploadDate} {
+			share(text)
+		}
+	}
 }
 
 func packChannel(cv channelVideos) (string, error) {
@@ -143,6 +170,7 @@ func (f *feeds) askChannel(url string) bool {
 		f.channels.Store(url, holdChannel(cv))
 		return false
 	}
+	settleVideos(url, ch.Videos)
 	cv := channelVideos{videos: ch.Videos, ok: true, at: time.Now()}
 	f.channels.Store(url, holdChannel(cv))
 	if f.s.Cache != nil {

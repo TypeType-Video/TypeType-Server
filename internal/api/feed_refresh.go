@@ -55,6 +55,7 @@ func (f *feeds) publish(user string, prev, snap *feedSnapshot) {
 	f.gen++
 	snap.generation = f.gen
 	if prev != nil {
+		prev.notes.Store(nil)
 		f.previous[user] = prev
 	}
 	f.current[user] = snap
@@ -65,7 +66,7 @@ func sameFeed(a, b *feedSnapshot) bool {
 		return false
 	}
 	for i := range a.videos {
-		if feedKey(a.videos[i]) != feedKey(b.videos[i]) {
+		if feedKey(*a.videos[i].VideoItem) != feedKey(*b.videos[i].VideoItem) {
 			return false
 		}
 	}

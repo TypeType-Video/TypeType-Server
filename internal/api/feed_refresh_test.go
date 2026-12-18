@@ -67,7 +67,7 @@ func TestUnchangedFeedKeepsItsGeneration(t *testing.T) {
 	list := func(ids ...string) *feedSnapshot {
 		s := &feedSnapshot{}
 		for _, id := range ids {
-			s.videos = append(s.videos, youtube.VideoItem{ID: id})
+			s.videos = append(s.videos, feedVideo{VideoItem: &youtube.VideoItem{ID: id}})
 		}
 		return s
 	}
@@ -169,8 +169,8 @@ func TestComingBackShowsTheNewVideos(t *testing.T) {
 		f := testFeeds()
 		f.s, f.queue = s, newFeedQueue(2, testPace, func(u string) bool { return f.askChannel(u) })
 		f.building, f.again, f.touched = map[string]chan struct{}{}, map[string]bool{}, map[string]time.Time{}
-		f.current[user] = &feedSnapshot{generation: 1, generatedAt: time.Now().Add(-8 * time.Hour).UnixMilli(), videos: []youtube.VideoItem{video("old")},
-			sources: map[string][]string{"https://www.youtube.com/watch?v=old": {channel}}}
+		old := video("old")
+		f.current[user] = &feedSnapshot{generation: 1, generatedAt: time.Now().Add(-8 * time.Hour).UnixMilli(), videos: []feedVideo{{&old, []string{channel}}}}
 		f.gen = 1
 		f.channel = func(context.Context, string, string) (*youtube.Channel, error) {
 			<-release

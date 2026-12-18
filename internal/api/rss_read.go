@@ -105,7 +105,8 @@ func (s *Server) readRss(w http.ResponseWriter, r *http.Request) {
 	}
 	videos := []youtube.VideoItem{}
 	if snap != nil {
-		for _, v := range snap.videos {
+		for _, e := range snap.videos {
+			v := *e.VideoItem
 			if len(videos) >= st.RssMaxItems {
 				break
 			}

@@ -51,7 +51,7 @@ func TestAFeedStaysAsLongAsItsUserIsLikelyToComeBack(t *testing.T) {
 func TestFeedsOfAbsentUsersShareALimitedRoom(t *testing.T) {
 	f, left := testFeeds(), time.Now()
 	for user, days := range map[string]int{"daily": 14, "sometimes": 5, "here": 14} {
-		f.current[user] = &feedSnapshot{builtAt: left, videos: make([]youtube.VideoItem, 60)}
+		f.current[user] = &feedSnapshot{builtAt: left, videos: make([]feedVideo, 60)}
 		f.leave(user, days, left)
 	}
 	f.touched["here"] = left

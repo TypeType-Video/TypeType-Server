@@ -6,10 +6,19 @@ import (
 	"time"
 
 	"typetype.dev/server/internal/recommend"
+	"typetype.dev/server/internal/youtube"
 )
 
+func videosOf(n int) []youtube.VideoItem {
+	out := make([]youtube.VideoItem, n)
+	for i, v := range feedOf(n).videos {
+		out[i] = *v.VideoItem
+	}
+	return out
+}
+
 func recPoolOf(n int) recommend.Pool {
-	feed := feedOf(n).videos
+	feed := videosOf(n)
 	return recommend.Pool{Subscriptions: feed[:n/2], Discovery: feed[n/2:], SourceByURL: map[string]recommend.Source{}}
 }
 
@@ -47,7 +56,7 @@ func BenchmarkRecPoolDecode(b *testing.B) {
 }
 
 func TestShortsPagesCannotWriteIntoTheSharedFeed(t *testing.T) {
-	all := feedOf(10).videos
+	all := videosOf(10)
 	page, _ := pageOf(all, 0, 4)
 	_ = append(page, all[9])
 	if all[4].URL == all[9].URL {

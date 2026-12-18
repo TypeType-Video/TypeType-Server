@@ -19,12 +19,18 @@ import (
 	"typetype.dev/server/internal/youtube"
 )
 
+// feedVideo is a video of the channel answer it came from, shared by every feed that lists it and read-only, with the
+// subscriptions that brought it.
+type feedVideo struct {
+	*youtube.VideoItem
+	sources []string
+}
+
 type feedSnapshot struct {
 	generation  int64
 	generatedAt int64
 	builtAt     time.Time
-	videos      []youtube.VideoItem
-	sources     map[string][]string
+	videos      []feedVideo
 	retryAt     time.Time
 	partial     bool
 	notes       atomic.Pointer[notificationMemo]
@@ -156,17 +162,17 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 		}
 	}
 	rows.Close()
-	carried := map[string][]youtube.VideoItem{}
+	carried := map[string][]*youtube.VideoItem{}
 	if prev != nil {
-		for _, v := range prev.videos {
-			for _, src := range prev.sources[feedKey(v)] {
-				carried[src] = append(carried[src], v)
+		for _, e := range prev.videos {
+			for _, src := range e.sources {
+				carried[src] = append(carried[src], e.VideoItem)
 			}
 		}
 	}
 	type outcome struct {
 		url     string
-		videos  []youtube.VideoItem
+		videos  []*youtube.VideoItem
 		retryAt time.Time
 	}
 	var tabs []string
@@ -185,75 +191,69 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 			continue
 		}
 		main, live := f.known(u), f.known(liveTab(u))
-		var vids []youtube.VideoItem
-		for _, v := range main.videos {
-			if !v.IsLive {
+		var vids []*youtube.VideoItem
+		for i := range main.videos {
+			if v := &main.videos[i]; !v.IsLive {
 				vids = append(vids, v)
 			}
 		}
-		for _, v := range live.videos {
-			v.IsLiveContent = true
-			vids = append(vids, v)
+		for i := range live.videos {
+			vids = append(vids, &live.videos[i])
 		}
 		if !main.ok || len(main.videos) == 0 || !live.ok {
 			seen := map[string]bool{}
 			for _, v := range vids {
-				seen[feedKey(v)] = true
+				seen[feedKey(*v)] = true
 			}
 			for _, v := range carried[u] {
-				if !seen[feedKey(v)] && (v.IsLiveContent && !live.ok || !v.IsLiveContent && (!main.ok || len(main.videos) == 0)) {
+				if !seen[feedKey(*v)] && (v.IsLiveContent && !live.ok || !v.IsLiveContent && (!main.ok || len(main.videos) == 0)) {
 					vids = append(vids, v)
 				}
 			}
 		}
 		out = append(out, outcome{u, vids, earliest(f.nextAsk(main, asked), f.nextAsk(live, asked))})
 	}
-	byKey := map[string]youtube.VideoItem{}
-	order := []string{}
-	sources := map[string][]string{}
+	videos := []feedVideo{}
+	place := map[string]int{}
 	var retryAt time.Time
 	for _, o := range out {
 		retryAt = earliest(retryAt, o.retryAt)
-		fallback := db.CanonicalChannelURL(o.url)
+		from := []string{o.url}
 		for _, v := range o.videos {
-			if v.UploaderURL == "" {
-				v.UploaderURL = fallback
-			}
-			k := feedKey(v)
-			cur, ok := byKey[k]
+			k := feedKey(*v)
+			i, ok := place[k]
 			if !ok {
-				order = append(order, k)
+				place[k] = len(videos)
+				videos = append(videos, feedVideo{v, from})
+				continue
 			}
-			if !ok || v.IsLiveContent && !cur.IsLiveContent {
-				byKey[k] = v
+			e := &videos[i]
+			if v.IsLiveContent && !e.IsLiveContent {
+				e.VideoItem = v
 			}
-			if !contains(sources[k], o.url) {
-				sources[k] = append(sources[k], o.url)
+			if !contains(e.sources, o.url) {
+				e.sources = append(slices.Clip(e.sources), o.url)
 			}
 		}
 	}
 	now := time.Now().UnixMilli()
-	videos := make([]youtube.VideoItem, 0, len(order))
-	for _, k := range order {
-		videos = append(videos, byKey[k])
-	}
-	stamp := func(v youtube.VideoItem) int64 {
+	stamp := func(v feedVideo) int64 {
 		if v.IsLive {
 			return now
 		}
-		return videoStamp(v)
+		return videoStamp(*v.VideoItem)
 	}
 	sort.SliceStable(videos, func(i, j int) bool {
 		a, b := stamp(videos[i]), stamp(videos[j])
 		if a != b {
 			return a > b
 		}
-		return feedKey(videos[i]) < feedKey(videos[j])
+		return feedKey(*videos[i].VideoItem) < feedKey(*videos[j].VideoItem)
 	})
 	if !asOf.IsZero() {
 		now = asOf.UnixMilli()
 	}
-	return &feedSnapshot{generatedAt: now, builtAt: time.Now(), videos: videos, sources: sources, retryAt: retryAt, partial: partial}
+	return &feedSnapshot{generatedAt: now, builtAt: time.Now(), videos: slices.Clone(videos), retryAt: retryAt, partial: partial}
 }
 
 func liveTab(channel string) string { return strings.TrimRight(channel, "/") + "/streams" }
@@ -399,20 +399,20 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	}
 	focus := s.focusFor(r.Context(), user)
 	canon := map[string]string{}
-	videos, following := feedPage(snap.videos, start, skip, limit, oldest, func(v *youtube.VideoItem) bool {
-		if hiddenFromFeed(st, v) {
+	videos, following := feedPage(snap.videos, start, skip, limit, oldest, func(v feedVideo) bool {
+		if hiddenFromFeed(st, v.VideoItem) {
 			return false
 		}
-		if allowed != nil && !anyIn(snap.sources[feedKey(*v)], allowed, canon) {
+		if allowed != nil && !anyIn(v.sources, allowed, canon) {
 			return false
 		}
-		if len(hidden) > 0 && allIn(snap.sources[feedKey(*v)], hidden, canon) {
+		if len(hidden) > 0 && allIn(v.sources, hidden, canon) {
 			return false
 		}
 		if len(dismissed) > 0 && dismissed[videoKey(v.URL)] > 0 {
 			return false
 		}
-		return !blocked(*v) && (focus == nil || focus.keepsFeedVideo(*v))
+		return !blocked(*v.VideoItem) && (focus == nil || focus.keepsFeedVideo(*v.VideoItem))
 	})
 	var next *string
 	if following >= 0 {
@@ -428,7 +428,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 // the page: its place is where the next page starts, or -1 when there is none. The filters run on the first page's
 // worth of videos instead of the whole feed, and only the page is copied out. A place in the feed, unlike a count of
 // kept videos, does not move when the user hides or blocks one between two pages.
-func feedPage(all []youtube.VideoItem, start, skip, limit int, oldest bool, keep func(*youtube.VideoItem) bool) ([]youtube.VideoItem, int) {
+func feedPage(all []feedVideo, start, skip, limit int, oldest bool, keep func(feedVideo) bool) ([]youtube.VideoItem, int) {
 	videos := []youtube.VideoItem{}
 	kept := 0
 	for k := max(0, start); k < len(all); k++ {
@@ -436,14 +436,14 @@ func feedPage(all []youtube.VideoItem, start, skip, limit int, oldest bool, keep
 		if oldest {
 			i = len(all) - 1 - k
 		}
-		if !keep(&all[i]) {
+		if !keep(all[i]) {
 			continue
 		}
 		if kept >= skip+limit {
 			return videos, k
 		}
 		if kept >= skip {
-			videos = append(videos, all[i])
+			videos = append(videos, *all[i].VideoItem)
 		}
 		kept++
 	}

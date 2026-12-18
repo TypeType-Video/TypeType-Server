@@ -167,7 +167,11 @@ func (p *recPools) subscriptionVideos(user string, limit int, full bool) []youtu
 	if cur == nil {
 		return nil
 	}
-	return cur.videos[:min(limit, len(cur.videos))]
+	out := make([]youtube.VideoItem, min(limit, len(cur.videos)))
+	for i := range out {
+		out[i] = *cur.videos[i].VideoItem
+	}
+	return out
 }
 
 func (p *recPools) related(ctx context.Context, seeds []string, limit int, src recommend.Source) []recommend.Tagged {

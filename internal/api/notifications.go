@@ -15,19 +15,19 @@ import (
 )
 
 type notificationItem struct {
-	ID               string            `json:"id"`
-	Type             string            `json:"type"`
-	Title            string            `json:"title"`
-	CreatedAt        int64             `json:"createdAt"`
-	PublishedAt      int64             `json:"publishedAt"`
-	ChannelURL       string            `json:"channelUrl"`
-	ChannelName      string            `json:"channelName"`
-	ChannelAvatarURL string            `json:"channelAvatarUrl"`
-	ServiceID        int               `json:"serviceId"`
-	ServiceName      string            `json:"serviceName"`
-	Read             bool              `json:"read"`
-	Video            youtube.VideoItem `json:"video"`
-	Live             *twitchLiveNotice `json:"live,omitempty"`
+	ID               string             `json:"id"`
+	Type             string             `json:"type"`
+	Title            string             `json:"title"`
+	CreatedAt        int64              `json:"createdAt"`
+	PublishedAt      int64              `json:"publishedAt"`
+	ChannelURL       string             `json:"channelUrl"`
+	ChannelName      string             `json:"channelName"`
+	ChannelAvatarURL string             `json:"channelAvatarUrl"`
+	ServiceID        int                `json:"serviceId"`
+	ServiceName      string             `json:"serviceName"`
+	Read             bool               `json:"read"`
+	Video            *youtube.VideoItem `json:"video"`
+	Live             *twitchLiveNotice  `json:"live,omitempty"`
 }
 
 var unreadCache sync.Map
