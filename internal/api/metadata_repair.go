@@ -12,7 +12,8 @@ import (
 
 type noWarmKey struct{}
 
-// internalLookup marks a stream lookup made by the server for itself, which must not warm provider media.
+// internalLookup marks a lookup made by the server for itself: it must not warm provider media, and needs no account on an
+// instance closed to guests.
 func internalLookup(ctx context.Context) bool { v, _ := ctx.Value(noWarmKey{}).(bool); return v }
 
 // lookupStream is StreamService.getStreamInfo for background work: the public stream response of a URL, and whether
@@ -245,7 +246,7 @@ func (s *Server) warmAvatars(user string, items []subscriptionItem) {
 func (s *Server) warmAvatar(user, channel string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	r, _ := http.NewRequestWithContext(ctx, "GET", "/channel?url="+url.QueryEscape(channel), nil)
+	r, _ := http.NewRequestWithContext(context.WithValue(ctx, noWarmKey{}, true), "GET", "/channel?url="+url.QueryEscape(channel), nil)
 	c := &captured{header: http.Header{}}
 	s.channelPage(c, r, channel, "", "")
 	var ch struct {
