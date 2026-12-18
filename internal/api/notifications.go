@@ -15,19 +15,19 @@ import (
 )
 
 type notificationItem struct {
-	ID               string            `json:"id"`
-	Type             string            `json:"type"`
-	Title            string            `json:"title"`
-	CreatedAt        int64             `json:"createdAt"`
-	PublishedAt      int64             `json:"publishedAt"`
-	ChannelURL       string            `json:"channelUrl"`
-	ChannelName      string            `json:"channelName"`
-	ChannelAvatarURL string            `json:"channelAvatarUrl"`
-	ServiceID        int               `json:"serviceId"`
-	ServiceName      string            `json:"serviceName"`
-	Read             bool              `json:"read"`
-	Video            youtube.VideoItem `json:"video"`
-	Live             *twitchLiveNotice `json:"live,omitempty"`
+	ID               string             `json:"id"`
+	Type             string             `json:"type"`
+	Title            string             `json:"title"`
+	CreatedAt        int64              `json:"createdAt"`
+	PublishedAt      int64              `json:"publishedAt"`
+	ChannelURL       string             `json:"channelUrl"`
+	ChannelName      string             `json:"channelName"`
+	ChannelAvatarURL string             `json:"channelAvatarUrl"`
+	ServiceID        int                `json:"serviceId"`
+	ServiceName      string             `json:"serviceName"`
+	Read             bool               `json:"read"`
+	Video            *youtube.VideoItem `json:"video"`
+	Live             *twitchLiveNotice  `json:"live,omitempty"`
 }
 
 var unreadCache sync.Map
@@ -79,11 +79,10 @@ func serviceName(id int) string {
 func (s *Server) notifications(r *http.Request, user string) ([]notificationItem, []bool, bool, error) {
 	ctx := r.Context()
 	s.feeds.mu.Lock()
-	snap := s.feeds.current[user]
 	s.feeds.touched[user] = time.Now()
 	s.feeds.mu.Unlock()
+	snap := s.feeds.await(ctx, user)
 	if snap == nil {
-		s.feeds.refresh(user)
 		return nil, nil, false, nil
 	}
 	enabled := map[string]bool{}

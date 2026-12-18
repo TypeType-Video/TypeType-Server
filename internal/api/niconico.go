@@ -111,7 +111,7 @@ func (s *Server) niconicoStream(w http.ResponseWriter, r *http.Request) {
 		Uploaded: -1, UploaderSubscriberCount: -1, Visibility: "public", Tags: tags, StreamType: "video_stream", StreamSegments: []youtube.Chapter{},
 		VideoStreams: []videoStream{}, AudioStreams: []audioStream{}, VideoOnlyStreams: []videoStream{}, Subtitles: []youtube.Subtitle{},
 		PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{}, RelatedStreams: []youtube.VideoItem{}, Collections: []any{},
-		Parts: []any{}, EndScreenElements: []any{}, StartPosition: startParam(raw)}
+		Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}, StartPosition: startParam(raw)}
 	if !v.Registered.IsZero() {
 		resp.Uploaded = v.Registered.UnixMilli()
 		resp.UploadDate = v.Registered.Format(time.RFC3339)

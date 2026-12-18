@@ -35,7 +35,10 @@ type track struct {
 	segs   map[int]*Segment
 	live   map[int]*Segment
 	endSeq int
-	bytes  int64
+	// endMs and mark stand in for the last segment and the one that played, dropped while the session slept.
+	endMs int64
+	mark  Segment
+	bytes int64
 	// gapMs is the hole this track may have between two segments: a live can miss a frame or two there.
 	gapMs int64
 }
@@ -99,11 +102,8 @@ func (t *track) bufferedRun(ms int64) (end int64, first, last int, ok bool) {
 }
 
 func (t *track) atEnd(ms int64) bool {
-	if t.endSeq == 0 {
-		return false
-	}
-	last := t.segs[t.endSeq]
-	return last != nil && last.done && ms >= last.EndMs()
+	end, ok := t.end()
+	return ok && ms >= end
 }
 
 // Failure kinds, matching SabrFailureKind.
@@ -126,10 +126,18 @@ type Session struct {
 	Audio     *Format
 	AudioOnly bool
 
-	store *Store
-	mu    sync.Mutex
-	info  *Info
-	gen   int64
+	store  *Store
+	mu     sync.Mutex
+	info   *Info
+	source InfoSource
+	asleep bool
+	waking bool
+	// pumping says a pump runs, on ctx: it ends when the session falls asleep.
+	pumping bool
+	ctx     context.Context
+	// replaced says another session took over: this one only answers what the client had already asked it.
+	replaced bool
+	gen      int64
 	// playerMs is where the client plays; demandMs a later point a window or segment request waits for.
 	playerMs        int64
 	demandMs        int64
@@ -183,8 +191,6 @@ func (s *Session) Failure() (kind, msg string) {
 	return s.failKind, s.failMsg
 }
 
-func (s *Session) touch() { s.lastUsed = time.Now() }
-
 // notify wakes every waiter; callers hold s.mu.
 func (s *Session) notify() {
 	close(s.changed)
@@ -225,9 +231,10 @@ func (s *Session) SetPosition(gen, playerMs int64, audioOnly bool) {
 		jumped := playerMs < s.playerMs-backBufferMs || playerMs > s.playerMs+2*leadMs
 		s.playerMs = playerMs
 		s.AudioOnly = audioOnly
-		s.touch()
+		s.useLocked()
 		if jumped && s.tracks[audioTrack].covering(playerMs) == nil {
 			s.demandMs, s.seekPending, abort = 0, true, s.abortRequest
+			s.forgetMarks()
 		}
 	}
 	s.mu.Unlock()
@@ -244,7 +251,8 @@ func (s *Session) SeekTo(playerMs int64, audioOnly bool) int64 {
 	s.gen++
 	s.playerMs, s.demandMs, s.AudioOnly = max(0, playerMs), 0, audioOnly
 	s.seekPending, s.atEdge = true, false
-	s.touch()
+	s.forgetMarks()
+	s.useLocked()
 	gen := s.gen
 	abort := s.abortRequest
 	s.notify()
@@ -279,6 +287,7 @@ func (s *Session) Init(ctx context.Context, itag int, timeout time.Duration) ([]
 			s.mu.Unlock()
 			return b, true
 		}
+		s.useLocked()
 		ch := s.changed
 		failed := s.failKind != ""
 		s.mu.Unlock()
@@ -330,16 +339,17 @@ func (s *Session) media(ctx context.Context, itag, seq int, timeout time.Duratio
 		}
 		if seg := t.segs[seq]; seg != nil && seg.done {
 			seg.retain()
-			s.touch()
+			s.useLocked()
 			s.mu.Unlock()
 			return seg, false, true
 		}
 		if seg := t.live[seq]; orLive && seg != nil {
 			seg.retain()
-			s.touch()
+			s.useLocked()
 			s.mu.Unlock()
 			return seg, true, true
 		}
+		s.useLocked()
 		if !asked {
 			asked = true
 			if at, ok := t.estimate(seq); ok && at > s.playerMs {
@@ -375,15 +385,13 @@ func (t *track) estimate(seq int) (int64, bool) {
 			keys = append(keys, k)
 		}
 	}
-	if len(keys) == 0 {
+	ref := &t.mark
+	if len(keys) > 0 {
+		sort.Ints(keys)
+		ref = t.segs[keys[min(sort.SearchInts(keys, seq), len(keys)-1)]]
+	} else if ref.DurMs <= 0 {
 		return 0, false
 	}
-	sort.Ints(keys)
-	i := sort.SearchInts(keys, seq)
-	if i == len(keys) {
-		i--
-	}
-	ref := t.segs[keys[i]]
 	if ref.DurMs <= 0 {
 		return ref.StartMs, true
 	}
@@ -400,10 +408,8 @@ func (s *Session) DurationMs() int64 {
 func (s *Session) durationLocked() int64 {
 	var ends []int64
 	for _, t := range s.tracks {
-		if t.endSeq > 0 {
-			if last := t.segs[t.endSeq]; last != nil && last.done {
-				ends = append(ends, last.EndMs())
-			}
+		if end, ok := t.end(); ok {
+			ends = append(ends, end)
 		}
 	}
 	if len(ends) == 2 {

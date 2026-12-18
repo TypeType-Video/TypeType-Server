@@ -18,7 +18,10 @@ import (
 	"time"
 )
 
-const webVersion = "2.20261120.01.00"
+// webVersion is the WEB version until the embed page names the current one. YouTube turns the anonymous WEB player
+// away as a bot once its version is a few weeks old, or when the agent is a Linux browser, and the player answer
+// then loses the end screen.
+const webVersion = "2.20261216.00.00"
 
 type ClientInfo struct {
 	Name, Version, UA string
@@ -28,7 +31,7 @@ type ClientInfo struct {
 
 var (
 	Web = ClientInfo{Name: "WEB", Version: webVersion, ID: 1,
-		UA: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"}
+		UA: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"}
 	AndroidVR = ClientInfo{Name: "ANDROID_VR", Version: "1.65.10", ID: 28,
 		UA:    "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
 		Extra: map[string]any{"deviceMake": "Oculus", "deviceModel": "Quest 3", "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}}
@@ -39,11 +42,13 @@ type Client struct {
 	http *http.Client
 	mu   sync.Mutex
 	vis  string
+	ver  string
 	at   time.Time
 	// fetching lets one caller download the embed page while the others wait for its answer; failedAt keeps
 	// them from queueing one 20 s timeout each when YouTube does not answer.
 	fetching sync.Mutex
 	failedAt time.Time
+	sig      signature
 	// commentTokens keeps the comments continuation of each video page fetched, so the comments that open right
 	// after the page skip a second /next.
 	commentTokens sync.Map
@@ -110,7 +115,10 @@ func NewClientWithHTTP(hc *http.Client) *Client {
 	return &Client{http: hc}
 }
 
-var visitorRe = regexp.MustCompile(`"VISITOR_DATA":"([^"]+)"`)
+var (
+	visitorRe    = regexp.MustCompile(`"VISITOR_DATA":"([^"]+)"`)
+	webVersionRe = regexp.MustCompile(`"INNERTUBE_CLIENT_VERSION":"(2\.[0-9.]+)"`)
+)
 
 // Visitor returns a visitor id from the embed page, kept for an hour.
 func (c *Client) Visitor(ctx context.Context) string {
@@ -128,12 +136,15 @@ func (c *Client) Visitor(ctx context.Context) string {
 	if failed {
 		return ""
 	}
-	v := c.fetchVisitor(ctx)
+	v, ver := c.fetchVisitor(ctx)
 	c.mu.Lock()
 	if v == "" {
 		c.failedAt = time.Now()
 	} else {
 		c.vis, c.at = v, time.Now()
+	}
+	if ver != "" {
+		c.ver = ver
 	}
 	c.mu.Unlock()
 	return v
@@ -148,20 +159,30 @@ func (c *Client) cachedVisitor() string {
 	return ""
 }
 
-func (c *Client) fetchVisitor(ctx context.Context) string {
+// WebVersion is the WEB version the last embed page named.
+func (c *Client) WebVersion() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ver != "" {
+		return c.ver
+	}
+	return webVersion
+}
+
+func (c *Client) fetchVisitor(ctx context.Context) (string, string) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", "https://www.youtube.com/embed/aqz-KE-bpKQ", nil)
 	req.Header.Set("User-Agent", Web.UA)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer res.Body.Close()
 	c.noteStatus(res.StatusCode)
 	return scanVisitor(io.LimitReader(res.Body, 4<<20))
 }
 
-// scanVisitor stops reading at the visitor id, a quarter into the 150 KB embed page.
-func scanVisitor(r io.Reader) string {
+// scanVisitor stops reading at the visitor id, a quarter into the 150 KB embed page; the WEB version comes before it.
+func scanVisitor(r io.Reader) (string, string) {
 	buf := make([]byte, 0, 64<<10)
 	for {
 		if len(buf) == cap(buf) {
@@ -170,10 +191,14 @@ func scanVisitor(r io.Reader) string {
 		n, err := r.Read(buf[len(buf):cap(buf)])
 		buf = buf[:len(buf)+n]
 		if m := visitorRe.FindSubmatch(buf); m != nil {
-			return string(m[1])
+			ver := ""
+			if v := webVersionRe.FindSubmatch(buf); v != nil {
+				ver = string(v[1])
+			}
+			return string(m[1]), ver
 		}
 		if err != nil {
-			return ""
+			return "", ""
 		}
 	}
 }
@@ -203,6 +228,9 @@ func (c *Client) Call(ctx context.Context, ci ClientInfo, endpoint string, body 
 // call is Call; members named in skip are left out of the decoded answer at any depth.
 func (c *Client) call(ctx context.Context, ci ClientInfo, endpoint string, body map[string]any, skip map[string]bool) (map[string]any, error) {
 	visitor := c.Visitor(ctx)
+	if ci.Name == Web.Name {
+		ci.Version = c.WebVersion()
+	}
 	client := map[string]any{"clientName": ci.Name, "clientVersion": ci.Version, "hl": requestLanguage(endpoint), "gl": "US"}
 	if visitor != "" {
 		client["visitorData"] = visitor

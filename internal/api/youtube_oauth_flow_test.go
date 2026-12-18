@@ -93,7 +93,7 @@ func TestOAuthDevicePlaybackFlow(t *testing.T) {
 	base, _ := url.Parse(fake.URL)
 	s := &Server{Cfg: &config.Config{YoutubeTokenURL: fake.URL}, DB: pool,
 		YT:   youtube.NewClientWithHTTP(&http.Client{Transport: toFake{base}, Timeout: 10 * time.Second}),
-		Sabr: sabr.NewStore(sabr.Options{TokenURL: fake.URL, MaxSessions: 1, Idle: time.Minute, BudgetBytes: 64 << 20})}
+		Sabr: sabr.NewStore(sabr.Options{TokenURL: fake.URL, Idle: time.Minute, BudgetBytes: 64 << 20})}
 	c := s.youtubeCrypto()
 	user := "oauth-flow-test-" + contentPlaybackNonce()
 	insert := func(access, refresh string, expires int64) {

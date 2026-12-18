@@ -29,6 +29,20 @@ func TestPrivacyNoticeIsTrimmedAndBounded(t *testing.T) {
 	}
 }
 
+func TestReturnYoutubeDislikeURLIsChecked(t *testing.T) {
+	for in, want := range map[string]string{"  ": "", " http://ryd.lan:8080/ ": "http://ryd.lan:8080", "https://example.com/ryd": "https://example.com/ryd"} {
+		s, err := normalizeAdmin(AdminSettings{ReturnYoutubeDislikeURL: &in})
+		if err != nil || (s.ReturnYoutubeDislikeURL == nil) != (want == "") || want != "" && *s.ReturnYoutubeDislikeURL != want {
+			t.Errorf("%q = %v, %v", in, s.ReturnYoutubeDislikeURL, err)
+		}
+	}
+	for _, in := range []string{"ryd.lan", "file:///etc/passwd", "https://user:pass@example.com", "https://example.com/?videoId=1"} {
+		if _, err := normalizeAdmin(AdminSettings{ReturnYoutubeDislikeURL: &in}); err == nil {
+			t.Errorf("%q was accepted", in)
+		}
+	}
+}
+
 // TestPrivacyNoticeRoundTrip runs against the test database (TEST_DATABASE_URL): the notice is saved with the other
 // settings and read back by a fresh cache.
 func TestPrivacyNoticeRoundTrip(t *testing.T) {

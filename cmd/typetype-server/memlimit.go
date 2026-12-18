@@ -11,9 +11,9 @@ import (
 )
 
 // setMemoryLimit gives the garbage collector a soft limit when GOMEMLIMIT is not set. SABR media live in mappings
-// outside the Go heap, under their own byte budget, so the limit covers the rest: 256 MB plus a quarter of the
-// budget for the decode buffers that grow with playback, under nine tenths of a container memory limit minus the
-// budget. Heap and media together stay where the single heap limit kept them before media left the heap.
+// outside the Go heap, under their own byte budget, so the limit covers the rest: 256 MB, or a twelfth of a large
+// container whose many users keep more in memory, plus a quarter of the budget for the decode buffers that grow with
+// playback, under nine tenths of a container memory limit minus the budget.
 func setMemoryLimit(log *slog.Logger) {
 	if os.Getenv("GOMEMLIMIT") != "" {
 		return
@@ -24,7 +24,7 @@ func setMemoryLimit(log *slog.Logger) {
 }
 
 func heapLimit(budget, cgroup int64) int64 {
-	limit := budget/4 + 256<<20
+	limit := budget/4 + max(256<<20, cgroup/12)
 	if cgroup > 0 && cgroup*9/10-budget < limit {
 		limit = max(64<<20, cgroup*9/10-budget)
 	}

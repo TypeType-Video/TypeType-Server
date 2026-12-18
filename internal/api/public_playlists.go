@@ -41,7 +41,7 @@ func (s *Server) publicPlaylistRoutes(rt *Router) {
 		if _, ok := s.publicAccess(w, r); !ok {
 			return
 		}
-		p, err := s.YT.Playlist(r.Context(), raw, r.URL.Query().Get("nextpage"))
+		p, err := s.publicPlaylist(r.Context(), raw, r.URL.Query().Get("nextpage"))
 		if err != nil {
 			s.playlistError(w, r, err)
 			return
@@ -81,7 +81,7 @@ FROM saved_playlists WHERE user_id = $1 ORDER BY saved_at DESC`, user)
 			plain(w, r, http.StatusBadRequest, "Missing url")
 			return
 		}
-		pl, err := s.YT.Playlist(r.Context(), u, "")
+		pl, err := s.publicPlaylist(r.Context(), u, "")
 		if err != nil {
 			s.playlistError(w, r, err)
 			return

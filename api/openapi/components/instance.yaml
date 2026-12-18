@@ -62,6 +62,16 @@ InstanceResponse:
     recommender:
       $ref: ./recommender.yaml#/RecommenderCapability
     deviceLoginEnabled: { type: boolean, default: false, description: True when TVs can sign in by QR code. }
+    returnYoutubeDislike:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: True when the dislike counts of YouTube videos are estimates from Return YouTube Dislike. }
+    aiLabels:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: True when users can hide the YouTube videos labeled as AI. }
 RssInstanceCapability:
   type: object
   required: [enabled, maxFeedsPerUser, maxItems, minimumPollMinutes, rateLimitPerMinute]

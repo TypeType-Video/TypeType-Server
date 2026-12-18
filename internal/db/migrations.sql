@@ -755,3 +755,22 @@ CREATE TABLE IF NOT EXISTS sponsorblock_identities (
     private_id TEXT NOT NULL,
     updated_at BIGINT NOT NULL
 );
+ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS return_youtube_dislike_url TEXT NULL;
+CREATE TABLE IF NOT EXISTS ui_layouts (
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    items JSONB NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CONSTRAINT pk_ui_layouts PRIMARY KEY (user_id, name)
+);
+DROP TABLE IF EXISTS sidebar_layouts;
+ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS ai_labels_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS youtube_ai_labels (
+    video_id TEXT PRIMARY KEY,
+    seen_at BIGINT NOT NULL
+);
+ALTER TABLE history ADD COLUMN IF NOT EXISTS view_count BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE history ADD COLUMN IF NOT EXISTS published_at BIGINT NOT NULL DEFAULT -1;
+ALTER TABLE history ADD COLUMN IF NOT EXISTS metadata_refreshed_at BIGINT NOT NULL DEFAULT 0;

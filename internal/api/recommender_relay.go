@@ -68,6 +68,9 @@ func newRecRelay(s *Server) *recRelay {
 			return s.recs.subscriptionVideos(user, 1<<30, true)
 		},
 		KnownVideos: func(ctx context.Context, user string, urls []string) []youtube.VideoItem {
+			repair, cancel := context.WithTimeout(ctx, historyRepairWait)
+			s.repairHistory(repair, user, urls)
+			cancel()
 			videos, _ := recommender.KnownVideos(ctx, s.DB, user, urls)
 			return videos
 		},

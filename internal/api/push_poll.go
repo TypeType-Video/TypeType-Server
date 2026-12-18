@@ -91,11 +91,10 @@ func (s *Server) pollPushAccounts(ctx context.Context) {
 
 // pushCandidates is PushNotificationSupport.candidates: a regular video, published after the user followed one of the
 // channels that brought it into the feed.
-func pushCandidates(v youtube.VideoItem, sources map[string][]string, followed map[string]int64) []pushCandidate {
+func pushCandidates(v youtube.VideoItem, channels []string, followed map[string]int64) []pushCandidate {
 	if v.IsShortFormContent || v.IsLiveContent || v.IsPostLive || v.IsLive {
 		return nil
 	}
-	channels := sources[feedKey(v)]
 	if len(channels) == 0 {
 		channels = []string{v.UploaderURL}
 	}
@@ -191,7 +190,7 @@ func (s *Server) pollPushUser(ctx context.Context, user string) error {
 	var candidates []pushCandidate
 	unique := map[string]bool{}
 	for _, v := range snap.videos {
-		for _, c := range pushCandidates(v, snap.sources, followed) {
+		for _, c := range pushCandidates(*v.VideoItem, v.sources, followed) {
 			k := strconv.Itoa(c.serviceID) + "\x00" + c.channel + "\x00" + c.videoID
 			if !unique[k] {
 				unique[k] = true

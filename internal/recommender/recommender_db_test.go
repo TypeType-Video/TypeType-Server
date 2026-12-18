@@ -75,6 +75,17 @@ progress, watched_at) VALUES ($1, $2, $3, 'Title', '', 'Chan', 'https://www.yout
 	if err != nil || len(known) != 1 || !known[0].IsShortFormContent || known[0].ID != "bbbbbbbbbbb" {
 		t.Fatalf("known %+v %v", known, err)
 	}
+	blank := "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+	if _, err := pool.Exec(ctx, `INSERT INTO history (id, user_id, url, title, thumbnail, channel_name, channel_url, duration, progress, watched_at,
+view_count, published_at) VALUES ($1, $2, $3, 'YouTube video aaaaaaaaaaa', '', '', '', 0, 0, 4000, 42, 1700000000000)`, user+"blank", user, blank); err != nil {
+		t.Fatal(err)
+	}
+	known, err = KnownVideos(ctx, pool, user, []string{blank})
+	if err != nil || len(known) != 1 || known[0].Title != "Title" || known[0].UploaderName != "Chan" || known[0].Duration != 200 ||
+		known[0].ViewCount != 42 || known[0].PublishedAt == nil || *known[0].PublishedAt != 1700000000000 {
+		t.Fatalf("a viewing without its title hid the others: %+v %v", known, err)
+	}
+	pool.Exec(ctx, "DELETE FROM history WHERE id = $1", user+"blank")
 	profile := map[string]any{
 		"groups":   []any{map[string]any{"id": "g", "from": []any{"history:" + user + "a", "favorite:https://f", "subscription:x"}}},
 		"channels": []any{map[string]any{"id": "channel:UCx", "from": []any{"history:" + user + "b"}}},

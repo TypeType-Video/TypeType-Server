@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,20 +19,21 @@ import (
 	"typetype.dev/server/internal/youtube"
 )
 
-const feedPreparingRetryMs = 1000
+// feedVideo is a video of the channel answer it came from, shared by every feed that lists it and read-only, with the
+// subscriptions that brought it.
+type feedVideo struct {
+	*youtube.VideoItem
+	sources []string
+}
 
 type feedSnapshot struct {
 	generation  int64
 	generatedAt int64
-	videos      []youtube.VideoItem
-	sources     map[string][]string
+	builtAt     time.Time
+	videos      []feedVideo
+	retryAt     time.Time
+	partial     bool
 	notes       atomic.Pointer[notificationMemo]
-}
-
-type channelVideos struct {
-	videos []youtube.VideoItem
-	ok     bool
-	at     time.Time
 }
 
 // feeds builds each user's subscription feed from the first page of every subscribed channel (and its live tab),
@@ -45,18 +47,22 @@ type feeds struct {
 	building  map[string]chan struct{}
 	again     map[string]bool
 	touched   map[string]time.Time
+	stay      map[string]time.Time
+	preparing map[string]feedPreparation
 	channels  sync.Map
+	channel   func(ctx context.Context, raw, page string) (*youtube.Channel, error)
 	gen       int64
-	slots     chan struct{}
+	queue     *feedQueue
 	freshness time.Duration
 	activeWin time.Duration
 }
 
 func newFeeds(s *Server) *feeds {
-	f := &feeds{s: s, current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{},
-		touched: map[string]time.Time{}, slots: make(chan struct{}, max(1, min(config.IntEnv("SUBSCRIPTION_FEED_MAX_CONCURRENT_FETCHES", 20), 20))),
+	f := &feeds{s: s, channel: s.YT.Channel, current: map[string]*feedSnapshot{}, previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{},
+		touched: map[string]time.Time{}, stay: map[string]time.Time{}, preparing: map[string]feedPreparation{},
 		freshness: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_FRESHNESS_SECONDS", 720), 86400))) * time.Second,
 		activeWin: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_ACTIVE_WINDOW_SECONDS", 3600), 7*86400))) * time.Second}
+	f.queue = newFeedQueue(max(1, min(config.IntEnv("SUBSCRIPTION_FEED_MAX_CONCURRENT_FETCHES", 20), 20)), youtubeFeedPace, f.askChannel)
 	go f.loop()
 	return f
 }
@@ -74,13 +80,16 @@ func feedKey(v youtube.VideoItem) string {
 func (f *feeds) loop() {
 	for range time.Tick(time.Minute) {
 		f.mu.Lock()
-		var due []string
+		var due, left []string
 		for u, at := range f.touched {
 			if time.Since(at) > f.activeWin {
 				delete(f.touched, u)
+				delete(f.preparing, u)
+				f.queue.drop(u)
+				left = append(left, u)
 				continue
 			}
-			if c := f.current[u]; c == nil || time.Since(time.UnixMilli(c.generatedAt)) > f.freshness {
+			if c := f.current[u]; c == nil || f.due(c, time.Now()) {
 				due = append(due, u)
 			}
 		}
@@ -88,6 +97,11 @@ func (f *feeds) loop() {
 		for _, u := range due {
 			f.refresh(u)
 		}
+		for _, u := range left {
+			f.leave(u, f.visitDays(u), time.Now())
+		}
+		f.forget(time.Now(), feedAwayVideos)
+		f.forgetChannels(time.Now())
 	}
 }
 
@@ -120,12 +134,7 @@ func (f *feeds) refresh(user string) chan struct{} {
 			return
 		}
 		f.mu.Lock()
-		f.gen++
-		snap.generation = f.gen
-		if prev != nil {
-			f.previous[user] = prev
-		}
-		f.current[user] = snap
+		f.publish(user, prev, snap)
 		f.mu.Unlock()
 	}()
 	return ch
@@ -138,26 +147,6 @@ func (f *feeds) invalidate(user string) {
 	}
 	f.mu.Unlock()
 	f.refresh(user)
-}
-
-func (f *feeds) fetch(ctx context.Context, url string) channelVideos {
-	if v, ok := f.channels.Load(url); ok {
-		cv := v.(channelVideos)
-		if cv.ok && time.Since(cv.at) < f.freshness {
-			return cv
-		}
-	}
-	f.slots <- struct{}{}
-	defer func() { <-f.slots }()
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	ch, err := f.s.YT.Channel(cctx, url, "")
-	cv := channelVideos{ok: err == nil, at: time.Now()}
-	if err == nil {
-		cv.videos = ch.Videos
-		f.channels.Store(url, cv)
-	}
-	return cv
 }
 
 func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *feedSnapshot {
@@ -173,107 +162,111 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 		}
 	}
 	rows.Close()
-	carried := map[string][]youtube.VideoItem{}
+	carried := map[string][]*youtube.VideoItem{}
 	if prev != nil {
-		for _, v := range prev.videos {
-			for _, src := range prev.sources[feedKey(v)] {
-				carried[src] = append(carried[src], v)
+		for _, e := range prev.videos {
+			for _, src := range e.sources {
+				carried[src] = append(carried[src], e.VideoItem)
 			}
 		}
 	}
 	type outcome struct {
-		url    string
-		videos []youtube.VideoItem
+		url     string
+		videos  []*youtube.VideoItem
+		retryAt time.Time
 	}
-	out := make(chan outcome, len(urls))
-	var wg sync.WaitGroup
+	var tabs []string
+	for _, u := range urls {
+		if strings.Contains(u, "youtube.com") {
+			tabs = append(tabs, u, liveTab(u))
+		}
+	}
+	asOf := f.freshen(ctx, user, tabs, prev)
+	asked := time.Now()
+	partial := slices.ContainsFunc(tabs, func(t string) bool { return f.known(t).at.IsZero() })
+	out := make([]outcome, 0, len(urls))
 	for _, u := range urls {
 		if !strings.Contains(u, "youtube.com") {
-			out <- outcome{u, carried[u]}
+			out = append(out, outcome{u, carried[u], time.Time{}})
 			continue
 		}
-		wg.Add(1)
-		go func(u string) {
-			defer wg.Done()
-			var main, live channelVideos
-			var inner sync.WaitGroup
-			inner.Add(2)
-			go func() { defer inner.Done(); main = f.fetch(ctx, u) }()
-			go func() { defer inner.Done(); live = f.fetch(ctx, strings.TrimRight(u, "/")+"/streams") }()
-			inner.Wait()
-			var vids []youtube.VideoItem
-			for _, v := range main.videos {
-				if !v.IsLive {
+		main, live := f.known(u), f.known(liveTab(u))
+		var vids []*youtube.VideoItem
+		for i := range main.videos {
+			if v := &main.videos[i]; !v.IsLive {
+				vids = append(vids, v)
+			}
+		}
+		for i := range live.videos {
+			vids = append(vids, &live.videos[i])
+		}
+		if !main.ok || len(main.videos) == 0 || !live.ok {
+			seen := map[string]bool{}
+			for _, v := range vids {
+				seen[feedKey(*v)] = true
+			}
+			for _, v := range carried[u] {
+				if !seen[feedKey(*v)] && (v.IsLiveContent && !live.ok || !v.IsLiveContent && (!main.ok || len(main.videos) == 0)) {
 					vids = append(vids, v)
 				}
 			}
-			for _, v := range live.videos {
-				v.IsLiveContent = true
-				vids = append(vids, v)
-			}
-			if !main.ok || len(main.videos) == 0 || !live.ok {
-				seen := map[string]bool{}
-				for _, v := range vids {
-					seen[feedKey(v)] = true
-				}
-				for _, v := range carried[u] {
-					if !seen[feedKey(v)] && (v.IsLiveContent && !live.ok || !v.IsLiveContent && (!main.ok || len(main.videos) == 0)) {
-						vids = append(vids, v)
-					}
-				}
-			}
-			out <- outcome{u, vids}
-		}(u)
+		}
+		out = append(out, outcome{u, vids, earliest(f.nextAsk(main, asked), f.nextAsk(live, asked))})
 	}
-	wg.Wait()
-	close(out)
-	byKey := map[string]youtube.VideoItem{}
-	order := []string{}
-	sources := map[string][]string{}
-	for o := range out {
-		fallback := db.CanonicalChannelURL(o.url)
+	videos := []feedVideo{}
+	place := map[string]int{}
+	var retryAt time.Time
+	for _, o := range out {
+		retryAt = earliest(retryAt, o.retryAt)
+		from := []string{o.url}
 		for _, v := range o.videos {
-			if v.UploaderURL == "" {
-				v.UploaderURL = fallback
-			}
-			k := feedKey(v)
-			cur, ok := byKey[k]
+			k := feedKey(*v)
+			i, ok := place[k]
 			if !ok {
-				order = append(order, k)
+				place[k] = len(videos)
+				videos = append(videos, feedVideo{v, from})
+				continue
 			}
-			if !ok || v.IsLiveContent && !cur.IsLiveContent {
-				byKey[k] = v
+			e := &videos[i]
+			if v.IsLiveContent && !e.IsLiveContent {
+				e.VideoItem = v
 			}
-			if !contains(sources[k], o.url) {
-				sources[k] = append(sources[k], o.url)
+			if !contains(e.sources, o.url) {
+				e.sources = append(slices.Clip(e.sources), o.url)
 			}
 		}
 	}
 	now := time.Now().UnixMilli()
-	videos := make([]youtube.VideoItem, 0, len(order))
-	for _, k := range order {
-		videos = append(videos, byKey[k])
-	}
-	stamp := func(v youtube.VideoItem) int64 {
+	stamp := func(v feedVideo) int64 {
 		if v.IsLive {
 			return now
 		}
-		if v.Uploaded >= 0 {
-			return v.Uploaded
-		}
-		if v.PublishedAt != nil && *v.PublishedAt >= 0 {
-			return *v.PublishedAt
-		}
-		return -1 << 62
+		return videoStamp(*v.VideoItem)
 	}
 	sort.SliceStable(videos, func(i, j int) bool {
 		a, b := stamp(videos[i]), stamp(videos[j])
 		if a != b {
 			return a > b
 		}
-		return feedKey(videos[i]) < feedKey(videos[j])
+		return feedKey(*videos[i].VideoItem) < feedKey(*videos[j].VideoItem)
 	})
-	return &feedSnapshot{generatedAt: now, videos: videos, sources: sources}
+	if !asOf.IsZero() {
+		now = asOf.UnixMilli()
+	}
+	return &feedSnapshot{generatedAt: now, builtAt: time.Now(), videos: slices.Clone(videos), retryAt: retryAt, partial: partial}
+}
+
+func liveTab(channel string) string { return strings.TrimRight(channel, "/") + "/streams" }
+
+// videoStamp is when a video came out, or a time before any other when YouTube does not say.
+func videoStamp(v youtube.VideoItem) int64 {
+	if v.Uploaded >= 0 {
+		return v.Uploaded
+	}
+	if v.PublishedAt != nil && *v.PublishedAt >= 0 {
+		return *v.PublishedAt
+	}
+	return -1 << 50
 }
 
 type feedCursor struct {
@@ -338,20 +331,30 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	f := s.feeds
+	if cursorRaw == "" {
+		f.catchUp(r.Context(), user)
+	}
 	f.mu.Lock()
 	f.touched[user] = time.Now()
 	cur, prev := f.current[user], f.previous[user]
 	_, building := f.building[user]
+	if cur != nil && (len(cur.videos) > 0 || cur.retryAt.IsZero()) {
+		delete(f.preparing, user)
+	}
 	f.mu.Unlock()
 	if cur == nil {
 		f.refresh(user)
-		w.Header().Set("Retry-After", "1")
-		httpx.JSON(w, http.StatusAccepted, map[string]any{"code": "subscription_feed_preparing", "retryAfterMs": feedPreparingRetryMs})
+		f.writePreparing(w, user, time.Second)
 		return
 	}
-	if time.Since(time.UnixMilli(cur.generatedAt)) > f.freshness {
+	if !building && f.due(cur, time.Now()) {
 		f.refresh(user)
 		building = true
+	}
+	// Nothing read yet is not an empty feed: YouTube refused, and the channels are still in line.
+	if len(cur.videos) == 0 && !cur.retryAt.IsZero() {
+		f.writePreparing(w, user, 5*time.Second)
+		return
 	}
 	snap, start, skip := cur, 0, page*limit
 	if cursorRaw != "" {
@@ -384,7 +387,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 			return
 		}
 	}
-	blocked, err := s.blockedFilter(r, user)
+	blocked, err := s.listFilter(r, user)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -396,20 +399,20 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	}
 	focus := s.focusFor(r.Context(), user)
 	canon := map[string]string{}
-	videos, following := feedPage(snap.videos, start, skip, limit, oldest, func(v *youtube.VideoItem) bool {
-		if hiddenFromFeed(st, v) {
+	videos, following := feedPage(snap.videos, start, skip, limit, oldest, func(v feedVideo) bool {
+		if hiddenFromFeed(st, v.VideoItem) {
 			return false
 		}
-		if allowed != nil && !anyIn(snap.sources[feedKey(*v)], allowed, canon) {
+		if allowed != nil && !anyIn(v.sources, allowed, canon) {
 			return false
 		}
-		if len(hidden) > 0 && allIn(snap.sources[feedKey(*v)], hidden, canon) {
+		if len(hidden) > 0 && allIn(v.sources, hidden, canon) {
 			return false
 		}
 		if len(dismissed) > 0 && dismissed[videoKey(v.URL)] > 0 {
 			return false
 		}
-		return !blocked(*v) && (focus == nil || focus.keepsFeedVideo(*v))
+		return !blocked(*v.VideoItem) && (focus == nil || focus.keepsFeedVideo(*v.VideoItem))
 	})
 	var next *string
 	if following >= 0 {
@@ -418,14 +421,14 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 		next = &n
 	}
 	gen, at := snap.generation, snap.generatedAt
-	httpx.JSON(w, http.StatusOK, map[string]any{"videos": videos, "nextpage": next, "generation": gen, "generatedAt": at, "refreshing": building})
+	httpx.JSON(w, http.StatusOK, map[string]any{"videos": videos, "nextpage": next, "generation": gen, "generatedAt": at, "refreshing": building || snap.partial})
 }
 
 // feedPage walks the feed in the asked order from start, passes over skip kept videos, and stops one kept video past
 // the page: its place is where the next page starts, or -1 when there is none. The filters run on the first page's
 // worth of videos instead of the whole feed, and only the page is copied out. A place in the feed, unlike a count of
 // kept videos, does not move when the user hides or blocks one between two pages.
-func feedPage(all []youtube.VideoItem, start, skip, limit int, oldest bool, keep func(*youtube.VideoItem) bool) ([]youtube.VideoItem, int) {
+func feedPage(all []feedVideo, start, skip, limit int, oldest bool, keep func(feedVideo) bool) ([]youtube.VideoItem, int) {
 	videos := []youtube.VideoItem{}
 	kept := 0
 	for k := max(0, start); k < len(all); k++ {
@@ -433,14 +436,14 @@ func feedPage(all []youtube.VideoItem, start, skip, limit int, oldest bool, keep
 		if oldest {
 			i = len(all) - 1 - k
 		}
-		if !keep(&all[i]) {
+		if !keep(all[i]) {
 			continue
 		}
 		if kept >= skip+limit {
 			return videos, k
 		}
 		if kept >= skip {
-			videos = append(videos, all[i])
+			videos = append(videos, *all[i].VideoItem)
 		}
 		kept++
 	}

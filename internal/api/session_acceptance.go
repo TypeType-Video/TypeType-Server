@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"typetype.dev/server/internal/sabr"
+	"typetype.dev/server/internal/youtube"
 )
 
 // acceptance is TokenSessionAcceptance with TokenSessionWatch: YouTube rates a token session when it is minted and
@@ -33,6 +34,7 @@ type acceptance struct {
 	dueUntil  atomic.Int64
 	mu        sync.Mutex
 	lastVideo string
+	doubts    map[string]*youtube.Restriction
 	checked   string
 	probedAt  time.Time
 }
@@ -120,7 +122,9 @@ func (a *acceptance) onHold(reason string, refused refusedAt) bool {
 	go func() {
 		defer a.running.Store(false)
 		defer a.repairing.Store(false)
-		if a.recover(reason, last, refused) {
+		kept := a.recover(reason, last, refused)
+		a.settle(kept)
+		if kept {
 			return
 		}
 		rest := acceptanceRest

@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS admin_settings (
     device_login_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     bilibili_mirror_probing_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     privacy_notice TEXT NULL,
+    return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    return_youtube_dislike_url TEXT NULL,
+    ai_labels_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     access_mode TEXT NOT NULL DEFAULT 'unrestricted',
     rss_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     rss_public_base_url TEXT NULL,
@@ -114,6 +117,9 @@ CREATE TABLE IF NOT EXISTS history (
     duration BIGINT NOT NULL,
     progress BIGINT NOT NULL,
     watched_at BIGINT NOT NULL,
+    view_count BIGINT NOT NULL DEFAULT 0,
+    published_at BIGINT NOT NULL DEFAULT -1,
+    metadata_refreshed_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT pk_history PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -297,6 +303,7 @@ CREATE TABLE IF NOT EXISTS settings (
     watched_threshold_percent INT NOT NULL DEFAULT 0,
     mini_player_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hide_search_shorts BOOLEAN NOT NULL DEFAULT TRUE,
+    hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT pk_settings PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS allowed_channels (
@@ -664,4 +671,16 @@ CREATE TABLE IF NOT EXISTS twitch_live_channel_preferences (
     enabled BOOLEAN NOT NULL,
     updated_at BIGINT NOT NULL,
     CONSTRAINT pk_twitch_live_channel_preferences PRIMARY KEY (user_id, channel_login)
+);
+
+CREATE TABLE IF NOT EXISTS ui_layouts (
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    items JSONB NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CONSTRAINT pk_ui_layouts PRIMARY KEY (user_id, name)
+);
+CREATE TABLE IF NOT EXISTS youtube_ai_labels (
+    video_id TEXT PRIMARY KEY,
+    seen_at BIGINT NOT NULL
 );

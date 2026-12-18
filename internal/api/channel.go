@@ -118,7 +118,7 @@ func (s *Server) channelPage(w http.ResponseWriter, r *http.Request, raw, page, 
 func (s *Server) writeChannel(w http.ResponseWriter, r *http.Request, user string, cached *youtube.Channel, raw, sort string) {
 	ch := *cached
 	if user != "" {
-		if blocked, err := s.blockedFilter(r, user); err == nil {
+		if blocked, err := s.listFilter(r, user); err == nil {
 			kept := make([]youtube.VideoItem, 0, len(ch.Videos))
 			for _, v := range ch.Videos {
 				if !blocked(v) {

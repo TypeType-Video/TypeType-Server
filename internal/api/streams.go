@@ -100,11 +100,11 @@ type streamResponse struct {
 	IsPostLive                   bool                `json:"isPostLive"`
 	restriction                  *youtube.Restriction
 	tokenDown                    bool
-	IsLiveContent                bool  `json:"isLiveContent"`
-	HasLiveManifest              bool  `json:"hasLiveManifest"`
-	Collections                  []any `json:"collections"`
-	Parts                        []any `json:"parts"`
-	EndScreenElements            []any `json:"endScreenElements"`
+	IsLiveContent                bool                    `json:"isLiveContent"`
+	HasLiveManifest              bool                    `json:"hasLiveManifest"`
+	Collections                  []any                   `json:"collections"`
+	Parts                        []any                   `json:"parts"`
+	EndScreenElements            []youtube.EndScreenItem `json:"endScreenElements"`
 }
 
 var youtubeIDRe = regexp.MustCompile(`(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/|/v/)([A-Za-z0-9_-]{11})`)
@@ -320,6 +320,7 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			httpx.Error(w, r, http.StatusForbidden, "Video is blocked", "content_blocked")
 			return
 		}
+		ryd := s.youtubeDislikes(r.Context(), id)
 		core, f := s.youtubeStreamCore(r.Context(), id, raw)
 		if f != nil {
 			if s.writeTrouble(w, r, id) {
@@ -329,6 +330,7 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			return
 		}
 		resp := *core
+		resp.DislikeCount = ryd()
 		if segs, _, ok := s.sponsor.renewed.get(id); ok {
 			resp.SponsorBlockSegments, resp.SponsorBlockAvailable = segs, true
 		}
@@ -349,9 +351,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 			return
 		}
 		if resp.RelatedStreams != nil {
-			related := []youtube.VideoItem{}
+			related, listHidden := []youtube.VideoItem{}, s.withoutAILabeled(r, user, hidden)
 			for _, v := range access.filter(focus.filter(resp.RelatedStreams)) {
-				if !hidden(v) {
+				if !listHidden(v) {
 					related = append(related, v)
 				}
 			}
@@ -370,7 +372,9 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		if resp.IsLive && resp.HlsURL != "" {
 			resp.HlsURL = s.hlsPath(resp.HlsURL)
 		}
-		if len(resp.VideoOnlyStreams) == 0 && len(resp.AudioStreams) == 0 && len(resp.VideoStreams) == 0 && resp.HlsURL == "" {
+		// The server's own lookups want the title and the channel, which a video it cannot play still has.
+		described := internalLookup(r.Context()) && resp.Title != ""
+		if !described && len(resp.VideoOnlyStreams) == 0 && len(resp.AudioStreams) == 0 && len(resp.VideoStreams) == 0 && resp.HlsURL == "" {
 			if rs := resp.restriction; rs != nil && (rs.Code == "age_restricted" || rs.Code == "members_only") {
 				requiresSession.Store(id, true)
 				if s.hasYoutubeSession(r.Context(), user) {
@@ -378,8 +382,8 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 					return
 				}
 			}
-			if resp.restriction != nil && fromExit(resp.restriction) && s.acceptance.trouble() == youtubeOK && !s.exitServes(r.Context(), id) {
-				s.acceptance.exitRefused()
+			if s.acceptance.trouble() == youtubeOK && s.exitRefuses(r.Context(), id, resp.restriction) {
+				s.acceptance.exitRefused(id, resp.restriction)
 			}
 			if resp.restriction != nil && fromExit(resp.restriction) && s.writeTrouble(w, r, id) {
 				return
@@ -403,12 +407,37 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 	}
 }
 
+// fillFromToken takes from the token's own answer what a refused or restricted watch page left out.
+func fillFromToken(resp *streamResponse, m sabr.Meta) {
+	if resp.UploaderName == "" {
+		resp.UploaderName = m.Author
+	}
+	if resp.UploaderURL == "" && m.ChannelID != "" {
+		resp.UploaderURL = youtube.ChannelURL(m.ChannelID)
+	}
+	if resp.UploaderAvatarURL == "" {
+		resp.UploaderAvatarURL = m.ChannelAvatar
+	}
+	if resp.ThumbnailURL == "" {
+		resp.ThumbnailURL = m.ThumbnailURL
+	}
+	if resp.ViewCount <= 0 && m.ViewCount > 0 {
+		resp.ViewCount = m.ViewCount
+	}
+	if strings.TrimSpace(resp.Description) == "" {
+		resp.Description = m.Description
+	}
+	if len(resp.Tags) == 0 && m.Tags != nil {
+		resp.Tags = m.Tags
+	}
+}
+
 func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamResponse {
 	resp := streamResponse{ID: id, ViewCount: -1, LikeCount: -1, DislikeCount: -1, Uploaded: -1, UploaderSubscriberCount: -1,
 		Visibility: "public", Tags: []string{}, StreamType: "video_stream", StreamSegments: []youtube.Chapter{},
 		VideoStreams: []videoStream{}, AudioStreams: []audioStream{}, VideoOnlyStreams: []videoStream{}, Subtitles: []youtube.Subtitle{},
 		PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{}, RelatedStreams: []youtube.VideoItem{},
-		Collections: []any{}, Parts: []any{}, EndScreenElements: []any{}, StartPosition: startParam(raw)}
+		Collections: []any{}, Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}, StartPosition: startParam(raw)}
 	if wt != nil {
 		resp.Title, resp.Description, resp.UploaderName, resp.UploaderURL = wt.Title, wt.Description, wt.UploaderName, wt.UploaderURL
 		resp.UploaderAvatarURL, resp.ThumbnailURL, resp.Duration = wt.UploaderAvatarURL, wt.ThumbnailURL, wt.Duration
@@ -425,6 +454,9 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		}
 		resp.Subtitles, resp.PreviewFrames = wt.Subtitles, wt.Frames
 		resp.IsLiveContent = wt.LiveContent
+		if wt.EndScreen != nil {
+			resp.EndScreenElements = wt.EndScreen
+		}
 	}
 	if youtubeSaysLive(wt != nil && wt.Title != "", wt != nil && wt.Live, in) {
 		resp.StreamType, resp.IsLive, resp.IsLiveContent = "live_stream", true, true
@@ -436,6 +468,7 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		if resp.Duration == 0 {
 			resp.Duration = in.DurationMs / 1000
 		}
+		fillFromToken(&resp, in.Meta)
 		if !resp.IsLive {
 			resp.VideoOnlyStreams, resp.AudioStreams = sabrStreams(id, in)
 			resp.IsPostLive = in.PostLive

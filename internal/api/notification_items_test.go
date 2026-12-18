@@ -9,12 +9,12 @@ import (
 )
 
 func feedOf(videos int) *feedSnapshot {
-	f := &feedSnapshot{sources: map[string][]string{}}
+	f := &feedSnapshot{}
 	for i := range videos {
 		published := int64(1_790_000_000 + i*600)
 		ch := fmt.Sprintf("https://www.youtube.com/channel/UC%022d", i%17)
-		f.videos = append(f.videos, youtube.VideoItem{URL: fmt.Sprintf("https://www.youtube.com/watch?v=v%010d", i),
-			Title: "A video", UploaderURL: ch, UploaderName: fmt.Sprintf("Channel %d", i%17), PublishedAt: &published})
+		f.videos = append(f.videos, feedVideo{VideoItem: &youtube.VideoItem{URL: fmt.Sprintf("https://www.youtube.com/watch?v=v%010d", i),
+			Title: "A video", UploaderURL: ch, UploaderName: fmt.Sprintf("Channel %d", i%17), PublishedAt: &published}})
 	}
 	return f
 }

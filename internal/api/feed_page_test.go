@@ -9,11 +9,11 @@ import (
 )
 
 // slowFeedPage is the former handler loop: filter the whole feed, reverse for oldest, slice the page.
-func slowFeedPage(all []youtube.VideoItem, offset, limit int, oldest bool, keep func(*youtube.VideoItem) bool) ([]youtube.VideoItem, bool) {
+func slowFeedPage(all []feedVideo, offset, limit int, oldest bool, keep func(feedVideo) bool) ([]youtube.VideoItem, bool) {
 	var picked []youtube.VideoItem
 	for i := range all {
-		if keep(&all[i]) {
-			picked = append(picked, all[i])
+		if keep(all[i]) {
+			picked = append(picked, *all[i].VideoItem)
 		}
 	}
 	if oldest {
@@ -28,15 +28,15 @@ func slowFeedPage(all []youtube.VideoItem, offset, limit int, oldest bool, keep 
 }
 
 func TestFeedPageMatchesTheFullFilter(t *testing.T) {
-	var all []youtube.VideoItem
+	var all []feedVideo
 	for i := range 97 {
-		all = append(all, youtube.VideoItem{ID: strconv.Itoa(i), IsLive: i%5 == 0, RequiresMembership: i%7 == 0})
+		all = append(all, feedVideo{VideoItem: &youtube.VideoItem{ID: strconv.Itoa(i), IsLive: i%5 == 0, RequiresMembership: i%7 == 0}})
 	}
-	filters := []func(*youtube.VideoItem) bool{
-		func(*youtube.VideoItem) bool { return true },
-		func(v *youtube.VideoItem) bool { return !v.IsLive },
-		func(v *youtube.VideoItem) bool { return !v.IsLive && !v.RequiresMembership },
-		func(*youtube.VideoItem) bool { return false },
+	filters := []func(feedVideo) bool{
+		func(feedVideo) bool { return true },
+		func(v feedVideo) bool { return !v.IsLive },
+		func(v feedVideo) bool { return !v.IsLive && !v.RequiresMembership },
+		func(feedVideo) bool { return false },
 	}
 	for fi, keep := range filters {
 		for _, oldest := range []bool{false, true} {
@@ -58,7 +58,7 @@ func TestFeedPageMatchesTheFullFilter(t *testing.T) {
 func TestHidingAVideoBetweenPagesSkipsNone(t *testing.T) {
 	all := feedOf(10).videos
 	hidden := map[string]bool{}
-	keep := func(v *youtube.VideoItem) bool { return !hidden[v.URL] }
+	keep := func(v feedVideo) bool { return !hidden[v.URL] }
 	first, next := feedPage(all, 0, 0, 4, false, keep)
 	hidden[first[1].URL] = true
 	second, next := feedPage(all, next, 0, 4, false, keep)
@@ -72,7 +72,7 @@ func TestHidingAVideoBetweenPagesSkipsNone(t *testing.T) {
 
 func BenchmarkFeedPage(b *testing.B) {
 	all := feedOf(1000).videos
-	keep := func(v *youtube.VideoItem) bool { return !v.IsLive }
+	keep := func(v feedVideo) bool { return !v.IsLive }
 	b.Run("full", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

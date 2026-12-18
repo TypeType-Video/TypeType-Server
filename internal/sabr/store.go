@@ -13,13 +13,12 @@ import (
 	"time"
 )
 
-// Store owns every playback session: lookup by id, the shared googlevideo client, limits and eviction.
+// Store owns every playback session: lookup by id, the shared googlevideo client, and what they may hold in memory.
 type Store struct {
-	token       *Token
-	media       *http.Client
-	maxSessions int
-	idle        time.Duration
-	budget      int64
+	token  *Token
+	media  *http.Client
+	idle   time.Duration
+	budget int64
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -37,9 +36,9 @@ type prewarmed struct {
 }
 
 type Options struct {
-	TokenURL    string
-	ProxyURL    string
-	MaxSessions int
+	TokenURL string
+	ProxyURL string
+	// Idle is how long a silent session keeps its media before it falls asleep.
 	Idle        time.Duration
 	BudgetBytes int64
 }
@@ -59,7 +58,7 @@ func NewStore(o Options) *Store {
 			tr.Proxy = http.ProxyURL(u)
 		}
 	}
-	st := &Store{token: NewToken(o.TokenURL), media: &http.Client{Transport: tr}, maxSessions: max(1, o.MaxSessions),
+	st := &Store{token: NewToken(o.TokenURL), media: &http.Client{Transport: tr},
 		idle: o.Idle, budget: o.BudgetBytes, sessions: map[string]*Session{}, prewarm: map[string]prewarmed{}, taken: map[string]prewarmed{}}
 	go st.sweep()
 	return st
@@ -76,9 +75,13 @@ func newID() string {
 // Create starts a session and its pump at startMs.
 func (st *Store) Create(info *Info, videoID, userID string, video, audio *Format, startMs int64, audioOnly bool, gen int64) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Copies: pointers into info would keep every format of the video in memory while the session sleeps.
+	v, a := *video, *audio
+	video, audio = &v, &a
 	s := &Session{ID: newID(), VideoID: videoID, UserID: userID, Video: video, Audio: audio, AudioOnly: audioOnly,
 		store: st, info: info, gen: gen, playerMs: max(0, startMs), changed: make(chan struct{}), wake: make(chan struct{}, 1),
-		cancel: cancel, lastUsed: time.Now(), born: time.Now()}
+		ctx: ctx, pumping: true, cancel: cancel, lastUsed: time.Now(), born: time.Now()}
+	s.source = func(ctx context.Context) (*Info, error) { return st.token.Info(ctx, videoID) }
 	s.tracks[videoTrack], s.tracks[audioTrack] = newTrack(video), newTrack(audio)
 	if info.Broadcast {
 		s.tracks[videoTrack].gapMs, s.tracks[audioTrack].gapMs = liveGapMs, liveGapMs
@@ -86,11 +89,7 @@ func (st *Store) Create(info *Info, videoID, userID string, video, audio *Format
 	}
 	st.mu.Lock()
 	st.sessions[s.ID] = s
-	over := len(st.sessions) - st.maxSessions
 	st.mu.Unlock()
-	if over > 0 {
-		st.evictOldest(over, over-st.maxSessions, s.ID)
-	}
 	go s.run(ctx)
 	return s
 }
@@ -109,8 +108,17 @@ func (st *Store) Release(s *Session) {
 	st.mu.Unlock()
 	s.cancel()
 	s.mu.Lock()
+	s.released = true
 	s.dropMediaLocked()
 	s.notify()
+	s.mu.Unlock()
+}
+
+// Replace lets s go once the client moved to the session that took over: released at once, a request still on its way
+// would find no session, and the player would take its playback for lost.
+func (st *Store) Replace(s *Session) {
+	s.mu.Lock()
+	s.replaced = true
 	s.mu.Unlock()
 }
 
@@ -118,6 +126,14 @@ func (st *Store) Release(s *Session) {
 func (st *Store) Remember(key string, s *Session, start int64) {
 	st.mu.Lock()
 	st.prewarm[key] = prewarmed{id: s.ID, start: start, at: time.Now()}
+	st.mu.Unlock()
+}
+
+// Claim records a session a create opened by itself under key: a prewarm for the same playback that comes after it, a
+// click sent while the player already starts, joins it instead of opening the video a second time.
+func (st *Store) Claim(key string, s *Session, start int64) {
+	st.mu.Lock()
+	st.taken[key] = prewarmed{id: s.ID, start: start, at: time.Now()}
 	st.mu.Unlock()
 }
 
@@ -172,48 +188,6 @@ func (st *Store) TakePrewarmed(key string) (*Session, int64) {
 	return s, p.start
 }
 
-// activeUse is how recently a client must have asked a session something for it to count as playing. A client on
-// a slow link asks every few seconds; releasing its session forces a fresh one and a visible cut in playback.
-const activeUse = 30 * time.Second
-
-// evictOldest releases up to n sessions nobody plays, untaken prepared ones first; it releases must of them anyway.
-func (st *Store) evictOldest(n, must int, keep string) {
-	st.mu.Lock()
-	all := make([]*Session, 0, len(st.sessions))
-	for _, s := range st.sessions {
-		if s.ID != keep {
-			all = append(all, s)
-		}
-	}
-	prepared := map[string]bool{}
-	for _, p := range st.prewarm {
-		prepared[p.id] = true
-	}
-	st.mu.Unlock()
-	used := make(map[*Session]time.Time, len(all))
-	for _, s := range all {
-		used[s] = lastUsed(s)
-	}
-	sort.Slice(all, func(i, j int) bool {
-		if prepared[all[i].ID] != prepared[all[j].ID] {
-			return prepared[all[i].ID]
-		}
-		return used[all[i]].Before(used[all[j]])
-	})
-	for _, s := range all {
-		if n <= 0 && must <= 0 {
-			break
-		}
-		spare := prepared[s.ID] || time.Since(used[s]) >= activeUse
-		if !spare && must <= 0 {
-			continue
-		}
-		st.Release(s)
-		n--
-		must--
-	}
-}
-
 func lastUsed(s *Session) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,7 +196,7 @@ func lastUsed(s *Session) time.Time {
 
 // unclaimedIdle is how long a session prepared on hover and never taken by a create may sit unused once its
 // prewarm entry expired. Measured on the VPS on 2026-11-26: a third of the prepared sessions are never played, and
-// kept for the full idle eviction they held about half of the media budget.
+// kept as long as a played session they held about half of the media budget.
 const unclaimedIdle = 30 * time.Second
 
 func (st *Store) sweep() {
@@ -231,15 +205,15 @@ func (st *Store) sweep() {
 	}
 }
 
-// sweepOnce releases sessions nobody asked anything for idle, and prepared sessions nobody took, then trims the
-// largest ones while the store holds more than its byte budget.
+// sweepOnce forgets the sessions nobody can come back to (prepared and never taken, replaced, failed, silent for
+// hours), puts the silent ones to sleep, then brings what is left back under the byte budget.
 func (st *Store) sweepOnce() {
 	st.mu.Lock()
 	all := make([]*Session, 0, len(st.sessions))
 	for _, s := range st.sessions {
 		all = append(all, s)
 	}
-	unclaimed := map[string]bool{}
+	unclaimed, prepared := map[string]bool{}, map[string]bool{}
 	for k, p := range st.prewarm {
 		if time.Since(p.at) > time.Minute {
 			delete(st.prewarm, k)
@@ -256,33 +230,89 @@ func (st *Store) sweepOnce() {
 	}
 	for _, p := range st.prewarm {
 		delete(unclaimed, p.id)
+		prepared[p.id] = true
 	}
 	st.mu.Unlock()
-	trimSpare(len(all))
-	var total int64
+	used := make(map[*Session]time.Time, len(all))
+	kept := all[:0]
 	for _, s := range all {
-		idle := time.Since(lastUsed(s))
-		if idle > st.idle || unclaimed[s.ID] && idle > unclaimedIdle {
+		s.mu.Lock()
+		used[s] = s.lastUsed
+		replaced, failed := s.replaced, s.failKind != ""
+		s.mu.Unlock()
+		silent := time.Since(used[s])
+		if silent > forgetAfter || unclaimed[s.ID] && silent > unclaimedIdle || replaced && silent > playingWithin ||
+			failed && silent > st.idle {
 			st.Release(s)
 			continue
 		}
-		s.mu.Lock()
-		total += s.bytes
-		s.mu.Unlock()
+		if silent > st.idle {
+			s.sleep()
+		}
+		kept = append(kept, s)
 	}
-	if st.budget > 0 && total > st.budget {
-		sort.Slice(all, func(i, j int) bool { return lastUsed(all[i]).Before(lastUsed(all[j])) })
-		for _, s := range all {
-			if total <= st.budget {
-				break
+	trimSpare(len(kept))
+	sort.Slice(kept, func(i, j int) bool { return used[kept[i]].Before(used[kept[j]]) })
+	st.forgetOldest(kept)
+	st.fitBudget(kept, func(s *Session) bool { return prepared[s.ID] || time.Since(lastUsed(s)) > playingWithin })
+}
+
+// forgetOldest releases the sessions silent for longest while all of them hold more than recordBudget besides media.
+func (st *Store) forgetOldest(bySilence []*Session) {
+	var total int64
+	sizes := make([]int64, len(bySilence))
+	for i, s := range bySilence {
+		s.mu.Lock()
+		sizes[i] = s.recordLocked()
+		s.mu.Unlock()
+		total += sizes[i]
+	}
+	for i, s := range bySilence {
+		if total <= recordBudget || time.Since(lastUsed(s)) <= playingWithin {
+			return
+		}
+		st.Release(s)
+		total -= sizes[i]
+	}
+}
+
+// fitBudget brings the media of all sessions under the byte budget: those nobody plays fall asleep first, then the
+// playing ones keep only their lead window.
+func (st *Store) fitBudget(bySilence []*Session, unplayed func(*Session) bool) {
+	if st.budget <= 0 {
+		return
+	}
+	var total int64
+	for _, s := range bySilence {
+		total += s.heldBytes()
+	}
+	for _, free := range []func(*Session){
+		func(s *Session) {
+			if unplayed(s) {
+				s.sleep()
 			}
+		},
+		func(s *Session) {
 			s.mu.Lock()
-			before := s.bytes
 			s.trimAheadLocked()
-			total -= before - s.bytes
 			s.mu.Unlock()
+		},
+	} {
+		for _, s := range bySilence {
+			if total <= st.budget {
+				return
+			}
+			before := s.heldBytes()
+			free(s)
+			total -= before - s.heldBytes()
 		}
 	}
+}
+
+func (s *Session) heldBytes() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bytes
 }
 
 // trimAheadLocked keeps only the lead window when memory is short: the client asks again for anything dropped.

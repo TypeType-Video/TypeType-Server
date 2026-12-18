@@ -222,7 +222,7 @@ func (s *Server) cachedSuggestions(ctx context.Context, svc int, q string) ([]st
 // filterSearchPage drops what the user blocked and what their access rules do not allow.
 func (s *Server) filterSearchPage(r *http.Request, user string, page *youtube.SearchPage) {
 	if user != "" {
-		if blocked, err := s.blockedFilter(r, user); err == nil {
+		if blocked, err := s.listFilter(r, user); err == nil {
 			kept := page.Items[:0]
 			for _, v := range page.Items {
 				if !blocked(v) {

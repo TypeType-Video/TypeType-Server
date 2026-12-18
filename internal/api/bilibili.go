@@ -131,7 +131,7 @@ func (s *Server) bilibiliStream(w http.ResponseWriter, r *http.Request) {
 		DislikeCount: -1, Uploaded: -1, UploaderSubscriberCount: -1, Visibility: "public", Tags: []string{}, StreamType: "video_stream",
 		StreamSegments: []youtube.Chapter{}, VideoStreams: []videoStream{}, AudioStreams: []audioStream{}, VideoOnlyStreams: []videoStream{},
 		Subtitles: []youtube.Subtitle{}, PreviewFrames: []youtube.Frames{}, SponsorBlockSegments: []sponsorSegment{},
-		RelatedStreams: []youtube.VideoItem{}, Collections: []any{}, Parts: []any{}, EndScreenElements: []any{}, StartPosition: startParam(raw)}
+		RelatedStreams: []youtube.VideoItem{}, Collections: []any{}, Parts: []any{}, EndScreenElements: []youtube.EndScreenItem{}, StartPosition: startParam(raw)}
 	resp.Collections = v.Collections
 	for _, pg := range v.Pages {
 		resp.Parts = append(resp.Parts, map[string]any{"page": pg.Number, "title": pg.Title,

@@ -12,7 +12,7 @@ func (s *Server) logSabrMemory() {
 		m := s.Sabr.MemoryStats()
 		var rt runtime.MemStats
 		runtime.ReadMemStats(&rt)
-		s.Log.Info("sabr_memory", "sessions", m.Sessions, "prepared", m.Prepared, "sessionMb", m.SessionBytes>>20,
+		s.Log.Info("sabr_memory", "sessions", m.Sessions, "asleep", m.Asleep, "prepared", m.Prepared, "sessionMb", m.SessionBytes>>20,
 			"mappedMb", m.MappedBytes>>20, "spareMb", m.SpareBytes>>20, "heapInuseMb", rt.HeapInuse>>20, "sysMb", rt.Sys>>20)
 	}
 }

@@ -114,7 +114,7 @@ func buildRequest(in *Info, video, audio *Format, inited [2]bool, ranges []range
 }
 
 // run keeps the cache filled from where the client plays (or waits) up to leadMs ahead, drops what is far behind,
-// and follows seeks, redirects, reloads and backoffs, until the session closes or fails.
+// and follows seeks, redirects, reloads and backoffs, until the session falls asleep, closes or fails.
 func (s *Session) run(ctx context.Context) {
 	nonce, rn, empty := cpn(), 0, 0
 	var cookie []byte
@@ -123,6 +123,19 @@ func (s *Session) run(ctx context.Context) {
 		if s.failKind != "" {
 			s.mu.Unlock()
 			return
+		}
+		if s.asleep {
+			s.pumping = false
+			s.mu.Unlock()
+			return
+		}
+		if s.waking {
+			s.mu.Unlock()
+			if !s.renew(ctx) {
+				return
+			}
+			nonce, rn, empty, cookie = cpn(), 0, 0, nil
+			continue
 		}
 		anchor := s.playerMs
 		if s.demandMs > anchor {
@@ -510,7 +523,7 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 				if !p.t.inited {
 					p.t.init, p.t.inited, p.t.times = p.seg.data, true, initTimes(p.seg.data)
 				}
-			} else if old := p.t.segs[p.seg.Seq]; !s.released && (old == nil || !old.done) &&
+			} else if old := p.t.segs[p.seg.Seq]; !s.released && !s.asleep && (old == nil || !old.done) &&
 				(!in.Broadcast || s.finishBroadcastLocked(p.t, p.seg)) {
 				p.seg.done = true
 				p.t.segs[p.seg.Seq] = p.seg

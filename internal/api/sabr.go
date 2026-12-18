@@ -210,6 +210,8 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 	isPrewarm := r.URL.Query().Get("prewarm") == "true"
 	asked := time.Now()
 	reuse := func(ss *sabr.Session, at int64, how string) {
+		s.awaitInit(r.Context(), ss)
+		at = ss.StartMs(at)
 		ready := s.awaitReady(r.Context(), ss, at, deref(p.AudioOnly))
 		s.sabrTrace(r, "sabr_create", ss, "outcome", how, "prewarm", isPrewarm, "user", userKind(user), "videoItag", ss.Video.Itag,
 			"audioItag", ss.Audio.Itag, "startMs", at, "waitMs", time.Since(asked).Milliseconds(), "ready", ready)
@@ -266,15 +268,25 @@ func (s *Server) sabrCreate(w http.ResponseWriter, r *http.Request) {
 		owner = videoID
 	}
 	ss := s.Sabr.Create(info, videoID, owner, video, audio, start, deref(p.AudioOnly), 0)
+	// Known at once, not once ready: the player asks for its playback a few hundred milliseconds after the click's
+	// prewarm, while the prewarm still waits for YouTube.
+	if isPrewarm {
+		s.Sabr.Remember(key, ss, start)
+	} else {
+		s.Sabr.Claim(key, ss, start)
+	}
+	if signedIn {
+		ss.ResumeWith(func(ctx context.Context) (*sabr.Info, error) {
+			in, _, err := s.signedInSabr(ctx, user, videoID)
+			return in, err
+		})
+	}
 	if s.acceptance != nil && !signedIn && !info.Broadcast {
 		s.acceptance.played(videoID)
 	}
 	s.awaitInit(r.Context(), ss)
 	start = ss.StartMs(start)
 	initAt := time.Since(began)
-	if isPrewarm {
-		s.Sabr.Remember(key, ss, start)
-	}
 	ready := s.awaitReady(r.Context(), ss, start, deref(p.AudioOnly))
 	s.sabrTrace(r, "sabr_create", ss, "outcome", "created", "prewarm", isPrewarm, "user", userKind(user), "videoItag", video.Itag,
 		"audioItag", audio.Itag, "startMs", start, "audioOnly", deref(p.AudioOnly), "missed", miss, "infoMs", infoAt.Milliseconds(),
@@ -376,7 +388,7 @@ func (s *Server) sabrSeek(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := s.Sabr.Create(info, ss.VideoID, ss.UserID, video, audio, target, deref(p.AudioOnly), ss.Generation()+1)
-	s.Sabr.Release(ss)
+	s.Sabr.Replace(ss)
 	s.awaitInit(r.Context(), next)
 	target = next.StartMs(target)
 	s.respondPrepared(w, r, next, target, s.awaitReady(r.Context(), next, target, deref(p.AudioOnly)))

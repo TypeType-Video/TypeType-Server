@@ -2,65 +2,96 @@ package sabr
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 )
 
-func usedSession(st *Store, id string, idle time.Duration) *Session {
+func heldSession(st *Store, id string, silent time.Duration, held int64) *Session {
 	_, cancel := context.WithCancel(context.Background())
-	s := &Session{ID: id, store: st, cancel: cancel, changed: make(chan struct{}), lastUsed: time.Now().Add(-idle)}
+	s := &Session{ID: id, store: st, cancel: cancel, changed: make(chan struct{}), lastUsed: time.Now().Add(-silent), bytes: held}
+	s.tracks[videoTrack], s.tracks[audioTrack] = newTrack(&Format{Itag: 248}), newTrack(&Format{Itag: 251})
 	st.sessions[s.ID] = s
 	return s
 }
 
-func TestEvictionKeepsPlayingSessionsOverTheLimit(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 2})
-	usedSession(st, "playing-a", 5*time.Second)
-	usedSession(st, "playing-b", 10*time.Second)
-	usedSession(st, "new", 0)
-	st.evictOldest(1, -1, "new")
-	for _, id := range []string{"playing-a", "playing-b", "new"} {
-		if st.Lookup(id) == nil {
-			t.Fatalf("%s was released while it was playing", id)
-		}
+func TestNoNumberOfSessionsEndsAPausedOne(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute, BudgetBytes: 512 << 20})
+	heldSession(st, "paused", 3*time.Minute, 10<<20)
+	for i := range 500 {
+		heldSession(st, "other-"+strconv.Itoa(i), time.Duration(i%25)*time.Second, 14<<20)
+	}
+	st.sweepOnce()
+	if s := st.Lookup("paused"); s == nil || !s.asleep {
+		t.Fatal("the paused session should sleep, not go")
 	}
 }
 
-func TestEvictionReleasesUntakenPreparedSessionsFirst(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 2})
-	usedSession(st, "idle", 2*time.Minute)
-	preparedSession(st, "hover", "u|h", 0, 0)
-	usedSession(st, "new", 0)
-	st.evictOldest(1, -1, "new")
-	if st.Lookup("hover") != nil {
-		t.Fatal("an untaken prepared session outlived an idle one")
-	}
-	if st.Lookup("idle") == nil {
-		t.Fatal("more sessions were released than asked")
+func TestShortMemoryPutsTheLongestSilentToSleepFirst(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute, BudgetBytes: 30 << 20})
+	older := heldSession(st, "older", 2*time.Minute, 10<<20)
+	recent := heldSession(st, "recent", time.Minute, 10<<20)
+	playing := heldSession(st, "playing", 5*time.Second, 20<<20)
+	st.sweepOnce()
+	if !older.asleep || recent.asleep || playing.asleep {
+		t.Fatalf("asleep: older %v, recent %v, playing %v", older.asleep, recent.asleep, playing.asleep)
 	}
 }
 
-func TestEvictionReleasesIdleSessionsBeforePlayingOnes(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 2})
-	usedSession(st, "paused", time.Minute)
-	usedSession(st, "playing", time.Second)
-	usedSession(st, "new", 0)
-	st.evictOldest(1, -1, "new")
-	if st.Lookup("paused") != nil || st.Lookup("playing") == nil {
-		t.Fatal("eviction did not pick the idle session")
+func TestShortMemoryNeverStopsAPlayingSession(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute, BudgetBytes: 10 << 20})
+	playing := heldSession(st, "playing", 10*time.Second, 40<<20)
+	prepared := preparedSession(st, "hover", "u|h", 3*time.Second, 3*time.Second)
+	prepared.bytes = 10 << 20
+	st.sweepOnce()
+	if playing.asleep || !prepared.asleep {
+		t.Fatalf("asleep: playing %v, prepared %v", playing.asleep, prepared.asleep)
 	}
 }
 
-func TestEvictionReleasesTheOldestPlayingSessionsFarAboveTheLimit(t *testing.T) {
-	st := NewStore(Options{MaxSessions: 1})
-	usedSession(st, "older", 20*time.Second)
-	usedSession(st, "recent", time.Second)
-	usedSession(st, "new", 0)
-	st.evictOldest(2, 1, "new")
-	if st.Lookup("older") != nil {
-		t.Fatal("the store grew past twice its limit")
+func TestASessionIsForgottenAfterHours(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	heldSession(st, "left", forgetAfter+time.Minute, 0)
+	heldSession(st, "paused", forgetAfter-time.Minute, 0)
+	st.sweepOnce()
+	if st.Lookup("left") != nil || st.Lookup("paused") == nil {
+		t.Fatal("only the session silent for too long should go")
 	}
-	if st.Lookup("recent") == nil {
-		t.Fatal("more playing sessions were released than needed")
+}
+
+func TestTheOldestSessionsGoWhenTheirRecordsFillTheMemory(t *testing.T) {
+	st := NewStore(Options{Idle: forgetAfter})
+	for i := range 5 {
+		s := heldSession(st, "s"+strconv.Itoa(i), time.Duration(5-i)*time.Hour, 0)
+		s.tracks[audioTrack].init = make([]byte, recordBudget/4)
+	}
+	st.sweepOnce()
+	if st.Lookup("s0") != nil || st.Lookup("s1") != nil || st.Lookup("s2") == nil || st.Lookup("s4") == nil {
+		t.Fatal("the sessions silent for longest should go first, and no more than needed")
+	}
+}
+
+func TestAReplacedSessionAnswersUntilItsClientLeftIt(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	switching := heldSession(st, "switching", time.Second, 0)
+	left := heldSession(st, "left", playingWithin+time.Second, 0)
+	st.Replace(switching)
+	st.Replace(left)
+	if st.Lookup("switching") == nil {
+		t.Fatal("a late request would find no session")
+	}
+	st.sweepOnce()
+	if st.Lookup("switching") == nil || st.Lookup("left") != nil {
+		t.Fatal("a replaced session should go once its client stopped asking it")
+	}
+}
+
+func TestAFailedSessionDoesNotStayForHours(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute})
+	heldSession(st, "failed", 5*time.Minute, 10<<20).failKind = FailUpstreamRefused
+	heldSession(st, "failing", time.Minute, 10<<20).failKind = FailUpstreamRefused
+	st.sweepOnce()
+	if st.Lookup("failed") != nil || st.Lookup("failing") == nil {
+		t.Fatal("a failed session should only stay while its client may still read the failure")
 	}
 }

@@ -58,6 +58,9 @@ type Watch struct {
 	PlayableReason                  string
 	Playable                        bool
 	Restriction                     *Restriction
+	EndScreen                       []EndScreenItem
+	// AILabel is nil when the next answer failed, so a label seen before is not taken as removed.
+	AILabel *bool
 }
 
 // FetchWatch asks the WEB player and next endpoints at once; the page needs both and neither waits for the other.
@@ -67,8 +70,13 @@ func (c *Client) FetchWatch(ctx context.Context, id string) (*Watch, error) {
 		err error
 	}
 	pc, vc, nc := make(chan res, 1), make(chan res, 1), make(chan res, 1)
+	sts := c.signatureTimestamp(ctx)
 	call := func(ch chan res, ci ClientInfo, endpoint string, skip map[string]bool) {
-		v, err := c.call(ctx, ci, endpoint, map[string]any{"videoId": id, "contentCheckOk": true, "racyCheckOk": true}, skip)
+		body := map[string]any{"videoId": id, "contentCheckOk": true, "racyCheckOk": true}
+		if ci.Name == Web.Name && endpoint == "player" && sts > 0 {
+			body["playbackContext"] = map[string]any{"contentPlaybackContext": map[string]any{"signatureTimestamp": sts}}
+		}
+		v, err := c.call(ctx, ci, endpoint, body, skip)
 		ch <- res{v, err}
 	}
 	go call(pc, Web, "player", playerSkip)
@@ -79,18 +87,19 @@ func (c *Client) FetchWatch(ctx context.Context, id string) (*Watch, error) {
 		return nil, p.err
 	}
 	// The WEB player keeps the microformat (dates, category, likes) even when it refuses to play, but drops the
-	// storyboards and captions with it; the ANDROID_VR player still carries both.
+	// storyboards and captions with it. The ANDROID_VR player carries both, so they come from it first whether WEB
+	// played or not, and the page keeps the same captions and storyboards either way.
 	base := p.v
 	if base == nil {
 		base = vr.v
 	}
 	w := parsePlayer(id, base)
 	if vr.err == nil && vr.v != nil {
-		if len(w.Frames) == 0 {
-			w.Frames = parseFrames(vr.v)
+		if frames := parseFrames(vr.v); len(frames) > 0 {
+			w.Frames = frames
 		}
-		if len(w.Subtitles) == 0 {
-			w.Subtitles = parseCaptions(vr.v)
+		if subs := parseCaptions(vr.v); len(subs) > 0 {
+			w.Subtitles = subs
 		}
 		if w.Title == "" {
 			w.Title = Str(vr.v, "videoDetails", "title")
@@ -99,6 +108,8 @@ func (c *Client) FetchWatch(ctx context.Context, id string) (*Watch, error) {
 	if n.err == nil {
 		parseNext(w, n.v, time.Now())
 		c.rememberComments(id, commentsToken(n.v))
+		labeled := aiLabeled(n.v)
+		w.AILabel = &labeled
 	}
 	return w, nil
 }
@@ -118,6 +129,7 @@ func parsePlayer(id string, p map[string]any) *Watch {
 		w.UploaderURL = ChannelURL(cid)
 	}
 	w.ThumbnailURL = LastURL(List(vd, "thumbnail", "thumbnails"))
+	w.EndScreen = parseEndScreen(p)
 	w.Duration, _ = strconv.ParseInt(Str(vd, "lengthSeconds"), 10, 64)
 	if v, err := strconv.ParseInt(Str(vd, "viewCount"), 10, 64); err == nil {
 		w.ViewCount = v
@@ -238,6 +250,11 @@ func parseNext(w *Watch, n map[string]any, now time.Time) {
 		if pri := Obj(r, "videoPrimaryInfoRenderer"); pri != nil {
 			if w.LikeCount < 0 {
 				w.LikeCount = likesFromPrimary(pri)
+			}
+			if w.Uploaded < 0 {
+				if t, ok := shownDate(pri, now); ok {
+					w.Uploaded, w.UploadDate = t.UnixMilli(), t.UTC().Format(time.RFC3339)
+				}
 			}
 		}
 		if sec := Obj(r, "videoSecondaryInfoRenderer"); sec != nil {

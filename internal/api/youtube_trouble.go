@@ -38,14 +38,51 @@ func (a *acceptance) suspect() {
 
 // exitRefused starts a repair once YouTube refused a video known to play through this exit. The rest after a repair
 // does not apply, since that repair had passed; a renewal already looking for a session counts as the repair.
-func (a *acceptance) exitRefused() {
+func (a *acceptance) exitRefused(videoID string, rs *youtube.Restriction) {
 	if a.trouble() != youtubeOK {
 		return
 	}
+	a.doubt(videoID, rs)
 	a.restUntil.Store(0)
 	if !a.onHold("exit_refused", refusedAt{}) {
 		a.health.set(youtubeRecovering)
 	}
+}
+
+// doubt keeps the refusal of a video until the check it starts tells whose it is.
+func (a *acceptance) doubt(videoID string, rs *youtube.Restriction) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doubts == nil {
+		a.doubts = map[string]*youtube.Restriction{}
+	}
+	a.doubts[videoID] = rs
+}
+
+// settle gives the doubted refusals back to their videos when the session was kept. Without it the player, told to
+// retry, starts a whole check every few seconds for a video that will never play.
+func (a *acceptance) settle(kept bool) {
+	a.mu.Lock()
+	doubts := a.doubts
+	a.doubts = nil
+	a.mu.Unlock()
+	if !kept {
+		return
+	}
+	for id, rs := range doubts {
+		a.s.blocks.put(id, rs)
+	}
+}
+
+// exitRefuses reports whether rs comes from the exit and not from the video.
+func (s *Server) exitRefuses(ctx context.Context, id string, rs *youtube.Restriction) bool {
+	if rs == nil || !fromExit(rs) {
+		return false
+	}
+	if v, _ := s.blocks.get(id); v != nil {
+		return false
+	}
+	return !s.exitServes(ctx, id)
 }
 
 // exitServes asks the web player for another video through the same exit. YouTube tells an exit it refuses that

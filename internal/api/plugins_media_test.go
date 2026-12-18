@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"typetype.dev/server/internal/config"
 	"typetype.dev/server/internal/plugins"
@@ -24,7 +25,7 @@ func TestMediaLinkKeepsRelativeURIsUnderTheSignedDirectory(t *testing.T) {
 	if tail != "master.m3u8?token=1" {
 		t.Fatalf("tail = %q", tail)
 	}
-	id, base, ok := s.plugins.VerifyMedia(tok)
+	id, base, _, ok := s.plugins.VerifyMedia(tok)
 	if !ok || id != "dev.example.peertube" || base != "https://cdn.example.org/hls/abc/" {
 		t.Fatalf("token = %q %q %v", id, base, ok)
 	}
@@ -44,7 +45,7 @@ func TestRewriteManifestProxiesAbsoluteURIs(t *testing.T) {
 		"seg-2.mp4",
 		"http://cdn.example.org/plain.mp4",
 	}, "\n")
-	out := strings.Split(s.rewriteManifest("p.example.one", "hls", "hls/master.m3u8", hls), "\n")
+	out := strings.Split(s.rewriteManifest("p.example.one", time.Now().Add(time.Hour).Unix(), "hls", "hls/master.m3u8", hls), "\n")
 	if !strings.HasPrefix(out[1], `#EXT-X-MAP:URI="../../pm1.`) || !strings.HasSuffix(out[1], `/init.mp4",BYTERANGE="100@0"`) {
 		t.Fatalf("map = %q", out[1])
 	}
@@ -59,7 +60,7 @@ func TestRewriteManifestProxiesAbsoluteURIs(t *testing.T) {
 	}
 	dash := `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><BaseURL>https://cdn.example.org/v/</BaseURL>` +
 		`<SegmentTemplate media="https://cdn.example.org/v/$Number$.m4s?a=1&amp;b=2"/></MPD>`
-	got := s.rewriteManifest("p.example.one", "dash", "manifest.mpd", dash)
+	got := s.rewriteManifest("p.example.one", time.Now().Add(time.Hour).Unix(), "dash", "manifest.mpd", dash)
 	if strings.Contains(got, "https://cdn.example.org") || !strings.Contains(got, `?a=1&amp;b=2"`) || !strings.Contains(got, "<BaseURL>../pm1.") {
 		t.Fatalf("dash = %s", got)
 	}
@@ -72,5 +73,21 @@ func TestRelativeMediaLinksResolveUnderAnyAPIPrefix(t *testing.T) {
 	rel, _ := url.Parse(relativeMediaLink("hls/abc/master.m3u8", link))
 	if got := playlist.ResolveReference(rel).Path; got != "/api"+link {
 		t.Fatalf("resolved = %q, want %q", got, "/api"+link)
+	}
+}
+
+func TestALivePlaylistKeepsItsSegmentURLsAcrossRefreshes(t *testing.T) {
+	s := pluginTestServer()
+	exp := time.Now().Add(time.Hour).Unix()
+	live := "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:2.0,\nhttps://segments.example.net/live/seg-40.ts\n"
+	first := s.rewriteManifest("p.example.one", exp, "hls", "live/index.m3u8", live)
+	time.Sleep(1100 * time.Millisecond)
+	if again := s.rewriteManifest("p.example.one", exp, "hls", "live/index.m3u8", live); again != first {
+		t.Fatalf("segment URL changed between refreshes:\n%s\n%s", first, again)
+	}
+	seg := strings.Split(first, "\n")[3]
+	tok, _, _ := strings.Cut(strings.TrimPrefix(seg, "../../"), "/")
+	if _, _, got, ok := s.plugins.VerifyMedia(tok); !ok || got != exp {
+		t.Fatalf("segment token expiry = %d %v, want the playlist's %d", got, ok, exp)
 	}
 }

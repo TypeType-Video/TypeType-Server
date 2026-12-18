@@ -2,7 +2,7 @@ Playlist:
   get:
     security: []
     tags: [extraction]
-    summary: Get public YouTube playlist videos
+    summary: Get the videos of a public YouTube playlist, BiliBili collection or series, NicoNico mylist or series
     parameters:
       - name: url
         in: query
@@ -14,7 +14,7 @@ Playlist:
         schema: { type: string }
     responses:
       '200':
-        description: Public YouTube playlist page.
+        description: Public playlist page.
         headers:
           X-Request-ID:
             $ref: ../components/common.yaml#/RequestIdHeader

@@ -12,7 +12,8 @@ import (
 
 type noWarmKey struct{}
 
-// internalLookup marks a stream lookup made by the server for itself, which must not warm provider media.
+// internalLookup marks a lookup made by the server for itself: it must not warm provider media, and needs no account on an
+// instance closed to guests.
 func internalLookup(ctx context.Context) bool { v, _ := ctx.Value(noWarmKey{}).(bool); return v }
 
 // lookupStream is StreamService.getStreamInfo for background work: the public stream response of a URL, and whether
@@ -32,7 +33,7 @@ func (s *Server) lookupStream(ctx context.Context, raw string) (*streamResponse,
 // savedTable is SavedVideoColumns: a saved-video table and its URL column.
 type savedTable struct{ table, url string }
 
-var savedTables = []savedTable{{"playlist_videos", "url"}, {"watch_later", "url"}, {"favorites", "video_url"}}
+var savedTables = []savedTable{{"playlist_videos", "url"}, {"watch_later", "url"}, {"favorites", "video_url"}, {"history", "url"}}
 
 // repairs is UserVideoMetadataRepairService: after a list is read, up to three batches of eight of its videos with
 // missing or day-old metadata are looked up again and written back to every saved list of the user.
@@ -44,21 +45,29 @@ type repairs struct {
 
 var metadataRepairs = &repairs{inFlight: map[string]bool{}, last: map[string]time.Time{}}
 
-func (s *Server) scheduleRepair(key, user string, t savedTable, playlist string) {
-	m := metadataRepairs
+// begin reports whether a repair may start: one at a time per key, and one every five minutes.
+func (m *repairs) begin(key string) bool {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if at, ok := m.last[key]; ok && time.Since(at) < 5*time.Minute || m.inFlight[key] {
-		m.mu.Unlock()
-		return
+		return false
 	}
 	m.inFlight[key], m.last[key] = true, time.Now()
-	m.mu.Unlock()
+	return true
+}
+
+func (m *repairs) end(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.inFlight, key)
+}
+
+func (s *Server) scheduleRepair(key, user string, t savedTable, playlist string) {
+	if !metadataRepairs.begin(key) {
+		return
+	}
 	go func() {
-		defer func() {
-			m.mu.Lock()
-			delete(m.inFlight, key)
-			m.mu.Unlock()
-		}()
+		defer metadataRepairs.end(key)
 		excluded := map[string]bool{}
 		for batch := 1; batch <= 3; batch++ {
 			tried := s.repairBatch(user, t, playlist, excluded)
@@ -111,11 +120,20 @@ AND (` + t.url + ` NOT LIKE '` + twitchVideoPrefix + `%' OR title = '' OR thumbn
 			resolved[u] = again[u]
 		}
 	}
-	var gone []string
+	var gone, failed []string
 	for _, u := range urls {
-		if _, ok := resolved[u]; !ok && !slicesContains(retry, u) {
+		if _, ok := resolved[u]; ok {
+			continue
+		}
+		if slicesContains(retry, u) {
+			failed = append(failed, u)
+		} else {
 			gone = append(gone, u)
 		}
+	}
+	// A failed video goes behind the others, or a list with enough deleted videos would never reach the rest.
+	if len(failed) > 0 {
+		s.DB.Exec(ctx, "UPDATE "+t.table+" SET metadata_refreshed_at = $3 WHERE user_id = $1 AND "+t.url+" = ANY($2)", user, failed, now-23*3600*1000)
 	}
 	if len(gone) > 0 {
 		for _, st := range savedTables {
@@ -237,7 +255,7 @@ func (s *Server) warmAvatars(user string, items []subscriptionItem) {
 func (s *Server) warmAvatar(user, channel string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	r, _ := http.NewRequestWithContext(ctx, "GET", "/channel?url="+url.QueryEscape(channel), nil)
+	r, _ := http.NewRequestWithContext(context.WithValue(ctx, noWarmKey{}, true), "GET", "/channel?url="+url.QueryEscape(channel), nil)
 	c := &captured{header: http.Header{}}
 	s.channelPage(c, r, channel, "", "")
 	var ch struct {

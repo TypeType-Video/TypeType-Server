@@ -14,16 +14,18 @@ import (
 // earlySession starts the playback session the web player is about to ask for, as soon as the page asks for the
 // bootstrap: the player only creates it after loading its code, a few hundred milliseconds later, and finds it
 // prewarmed under the same key. The formats are the ones the web player picks by default (defaultSabrItag and
-// pickSabrAudio): the highest height not above the viewer's default quality, H.264 first, then VP9, then AV1, and
-// the default audio, never HDR (the web takes it only on an HDR display). A guess the player does not confirm costs
-// the initialization segments and a few seconds of media, and the idle sweep releases it.
+// pickSabrAudio): the highest height not above the one the page sends, else the viewer's default quality, H.264 first,
+// then VP9, then AV1, and the default audio, never HDR (the web takes it only on an HDR display). A guess the player
+// does not confirm costs the initialization segments and a few seconds of media, and the idle sweep releases it.
 func (s *Server) earlySession(r *http.Request, id string, in *sabr.Info) {
 	if in == nil || in.Live || strings.EqualFold(os.Getenv("SABR_EARLY_SESSION"), "off") {
 		return
 	}
 	user := s.optionalUserID(r)
 	limit := 1080
-	if user != "" && !strings.HasPrefix(user, "guest:") {
+	if h, ok := askedQuality(r); ok {
+		limit = h
+	} else if user != "" && !strings.HasPrefix(user, "guest:") {
 		ctx, cancel := context.WithTimeout(r.Context(), 300*time.Millisecond)
 		var q string
 		if s.DB.QueryRow(ctx, "SELECT default_quality FROM settings WHERE user_id = $1", user).Scan(&q) == nil {
@@ -65,6 +67,13 @@ func (s *Server) earlySession(r *http.Request, id string, in *sabr.Info) {
 	s.Sabr.Remember(key, ss, start)
 	s.sabrTrace(r, "sabr_early", ss, "outcome", "started", "user", userKind(user), "qualityLimit", limit, "videoItag", vi,
 		"audioItag", ai, "startMs", start)
+}
+
+// askedQuality is the height the web player will start at, which it sends with the bootstrap: for "auto" it depends on
+// the screen and the measured speed, which only the browser knows.
+func askedQuality(r *http.Request) (int, bool) {
+	h, err := strconv.Atoi(strings.TrimSuffix(r.URL.Query().Get("quality"), "p"))
+	return h, err == nil && h > 0
 }
 
 // defaultWebAudio is pickSabrAudio: the first stream of the preferred default track, in the order the stream lists

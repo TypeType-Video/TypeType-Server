@@ -53,6 +53,9 @@ func (s *Server) youtubeStreamCore(ctx context.Context, id, raw string) (*stream
 			return nil, &extractFail{Status: http.StatusBadGateway, Message: "Could not extract this video", Code: "extraction_failed", bad: true}
 		}
 		resp := buildStream(id, raw, watch, in)
+		if watch != nil && watch.AILabel != nil {
+			s.observeAILabel(ctx, id, *watch.AILabel)
+		}
 		if watch != nil {
 			if watch.Related != nil {
 				resp.RelatedStreams = watch.Related

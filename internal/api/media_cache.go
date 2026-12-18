@@ -109,6 +109,19 @@ func (c *startCache) put(key string, e *startEntry) {
 	}
 }
 
+// expire frees the entries past their time: most are never asked for again, and a quiet server would keep them.
+func (c *startCache) expire(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, el := range c.entries {
+		if e := el.Value.(*startEntry); now.Sub(e.stored) > c.ttl {
+			c.bytes -= int64(len(e.bytes))
+			delete(c.entries, key)
+			c.lru.Remove(el)
+		}
+	}
+}
+
 func (c *startCache) get(key string) *startEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()

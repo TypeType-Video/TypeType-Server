@@ -45,6 +45,8 @@ type Server struct {
 	Sabr             *sabr.Store
 	YT               *youtube.Client
 	sponsor          *sponsorBlock
+	ryd              *returnYoutubeDislike
+	aiLabels         aiLabels
 	proxyClient      *http.Client
 	notices          *noticeHub
 	remote           *remoteHub
@@ -81,10 +83,9 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv := &Server{Cfg: cfg, DB: db, Cache: c, Log: log, Admin: store.NewAdmin(db),
 		Auth: auth.NewService(db, cfg.JWTSecret, auth.SessionConfigFromEnv()), features: loadFeatures(cfg),
 		Sabr: sabr.NewStore(sabr.Options{TokenURL: cfg.SubtitleService, ProxyURL: cfg.YoutubeProxyURL,
-			MaxSessions: max(1, config.IntEnv("SABR_MAX_SESSIONS", 24)),
 			Idle:        time.Duration(max(60, config.IntEnv("SABR_IDLE_EVICTION_SECONDS", 240))) * time.Second,
 			BudgetBytes: int64(max(64, config.IntEnv("SABR_SESSION_BYTE_BUDGET_MB", 512))) << 20}),
-		YT: youtube.NewClient(cfg.YoutubeProxyURL), sponsor: newSponsorBlock(c, log), proxyClient: newProxyClient(cfg.YoutubeProxyURL), notices: newNoticeHub(), remote: newRemoteHub(), activity: newActivity(), emoji: newOpenMoji(), twitch: newTwitch(), dl: newDownloader(cfg.DownloaderURL),
+		YT: youtube.NewClient(cfg.YoutubeProxyURL), sponsor: newSponsorBlock(c, log), ryd: newReturnYoutubeDislike(c, log), proxyClient: newProxyClient(cfg.YoutubeProxyURL), notices: newNoticeHub(), remote: newRemoteHub(), activity: newActivity(), emoji: newOpenMoji(), twitch: newTwitch(), dl: newDownloader(cfg.DownloaderURL),
 		zones: zones{
 			extraction: httpx.NewZone(60, w), dearrow: httpx.NewZone(600, w), streams: httpx.NewZone(360, w),
 			channel: httpx.NewZone(180, w), proxy: httpx.NewZone(6000, w), storyboard: httpx.NewZone(1200, w),
@@ -103,6 +104,13 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv.blocks = newBlocks()
 	srv.Sabr.SetVideoBlock(func(ctx context.Context, videoID string, err error) bool {
 		return srv.videoBlock(ctx, videoID, err) != nil
+	})
+	srv.YT.UseSignatureTimestamp(func(ctx context.Context) (int64, error) {
+		d, err := srv.Sabr.Token().Decode(ctx, "", nil)
+		if err != nil {
+			return 0, err
+		}
+		return d.SignatureTimestamp, nil
 	})
 	srv.startPlugins()
 	srv.startHomeWarm()
@@ -164,6 +172,7 @@ func (s *Server) Routes() (http.Handler, *Router) {
 	s.subtitleRoutes(rt)
 	s.dearrowRoutes(rt)
 	s.hlsRoutes(rt)
+	s.layoutRoutes(rt)
 	s.membershipRoutes(rt)
 	s.mediaRoutes(rt)
 	rt.Handle("GET", "/streams/bilibili", s.bilibiliStream)

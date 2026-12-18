@@ -289,7 +289,7 @@ func (s *Server) shortsFeedRoutes(rt *Router) {
 			subs, _ := pageOf(all, page, limit)
 			videos, next = s.blendShorts(r.Context(), subs, page, limit)
 		}
-		hidden, err := s.blockedFilter(r, user)
+		hidden, err := s.listFilter(r, user)
 		if err != nil {
 			s.fail(w, r, err)
 			return

@@ -150,7 +150,7 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 
 // homeItems drops blocked and not allowed videos, and those outside the focus; studied channels come first.
 func (s *Server) homeItems(r *http.Request, user string, videos []youtube.VideoItem, dropFuture bool) ([]youtube.VideoItem, error) {
-	hidden, err := s.blockedFilter(r, user)
+	hidden, err := s.listFilter(r, user)
 	if err != nil {
 		return nil, err
 	}

@@ -132,7 +132,7 @@ UNION ALL (SELECT 'h', url FROM history WHERE user_id = $1 ORDER BY watched_at D
 		}
 	}
 	rows.Close()
-	hidden, err := p.s.blockedFilter(r, user)
+	hidden, err := p.s.listFilter(r, user)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -154,9 +154,7 @@ func tag(vs []youtube.VideoItem, src recommend.Source, svc int) []recommend.Tagg
 // only ever runs in the background.
 func (p *recPools) subscriptionVideos(user string, limit int, full bool) []youtube.VideoItem {
 	f := p.s.feeds
-	f.mu.Lock()
-	cur := f.current[user]
-	f.mu.Unlock()
+	cur := f.await(context.Background(), user)
 	if cur == nil && full {
 		select {
 		case <-f.refresh(user):
@@ -169,7 +167,11 @@ func (p *recPools) subscriptionVideos(user string, limit int, full bool) []youtu
 	if cur == nil {
 		return nil
 	}
-	return cur.videos[:min(limit, len(cur.videos))]
+	out := make([]youtube.VideoItem, min(limit, len(cur.videos)))
+	for i := range out {
+		out[i] = *cur.videos[i].VideoItem
+	}
+	return out
 }
 
 func (p *recPools) related(ctx context.Context, seeds []string, limit int, src recommend.Source) []recommend.Tagged {

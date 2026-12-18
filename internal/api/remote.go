@@ -39,20 +39,22 @@ type remoteState struct {
 }
 
 type remoteVideo struct {
-	URL       string `json:"url"`
-	Title     string `json:"title"`
-	Channel   string `json:"channel"`
-	Thumbnail string `json:"thumbnail"`
+	URL             string `json:"url"`
+	Title           string `json:"title"`
+	Channel         string `json:"channel"`
+	Thumbnail       string `json:"thumbnail"`
+	DurationSeconds int64  `json:"durationSeconds,omitempty"`
 }
 
 type remoteCommand struct {
-	Kind       string `json:"kind"`
-	PositionMs *int64 `json:"positionMs,omitempty"`
-	SkipMs     *int64 `json:"skipMs,omitempty"`
-	URL        string `json:"url,omitempty"`
-	Key        string `json:"key,omitempty"`
-	Text       string `json:"text,omitempty"`
-	Name       string `json:"name,omitempty"`
+	Kind       string       `json:"kind"`
+	PositionMs *int64       `json:"positionMs,omitempty"`
+	SkipMs     *int64       `json:"skipMs,omitempty"`
+	URL        string       `json:"url,omitempty"`
+	Key        string       `json:"key,omitempty"`
+	Text       string       `json:"text,omitempty"`
+	Name       string       `json:"name,omitempty"`
+	Video      *remoteVideo `json:"video,omitempty"`
 }
 
 var (
@@ -88,7 +90,16 @@ func (c *remoteCommand) valid() bool {
 	case "skip":
 		return c.SkipMs != nil && *c.SkipMs >= -600_000 && *c.SkipMs <= 600_000
 	case "open":
-		return c.URL != "" && len(c.URL) <= remoteURLMax && (strings.HasPrefix(c.URL, "https://") || strings.HasPrefix(c.URL, "http://"))
+		return webURL(c.URL)
+	case "queue", "queue_next":
+		v := c.Video
+		if v == nil || !webURL(v.URL) || (v.Thumbnail != "" && !webURL(v.Thumbnail)) {
+			return false
+		}
+		v.Title = trimRunes(strings.TrimSpace(v.Title), 300)
+		v.Channel = trimRunes(strings.TrimSpace(v.Channel), 120)
+		v.DurationSeconds = max(v.DurationSeconds, 0)
+		return true
 	case "key":
 		return remoteKeys[c.Key]
 	case "text":
@@ -98,6 +109,10 @@ func (c *remoteCommand) valid() bool {
 		return c.Name != ""
 	}
 	return false
+}
+
+func webURL(u string) bool {
+	return u != "" && len(u) <= remoteURLMax && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://"))
 }
 
 func (h *remoteHub) connect(account, deviceID, name string) (<-chan []byte, uint64, bool) {

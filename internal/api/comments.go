@@ -12,6 +12,9 @@ import (
 
 // publicAccess is publicAccessOrRespond: guests pass while the instance allows them, any token must be valid.
 func (s *Server) publicAccess(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if internalLookup(r.Context()) {
+		return "", true
+	}
 	st, err := s.Admin.Get(r.Context())
 	if err != nil {
 		s.fail(w, r, err)

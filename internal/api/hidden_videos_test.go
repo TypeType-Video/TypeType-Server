@@ -79,8 +79,8 @@ VALUES ($1, $2, $3, 't', '', '', '', 'x', 100, 40, $4)`, user+id, user, url, at)
 	watch("a", a, now-1000)
 	watch("b", b, now-2000)
 	s.feeds = &feeds{s: s, current: map[string]*feedSnapshot{user: {generation: 1, generatedAt: now,
-		videos:  []youtube.VideoItem{{ID: "a", URL: a, UploaderURL: channel}, {ID: "b", URL: b, UploaderURL: channel}},
-		sources: map[string][]string{a: {channel}, b: {channel}}}},
+		videos: []feedVideo{{&youtube.VideoItem{ID: "a", URL: a, UploaderURL: channel}, []string{channel}},
+			{&youtube.VideoItem{ID: "b", URL: b, UploaderURL: channel}, []string{channel}}}}},
 		previous: map[string]*feedSnapshot{}, building: map[string]chan struct{}{}, again: map[string]bool{}, touched: map[string]time.Time{}, freshness: time.Hour}
 	feed := func() string {
 		var page struct {
