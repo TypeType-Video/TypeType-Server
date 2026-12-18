@@ -22,8 +22,15 @@ func TestRefusedChannelWaitGrowsUpToTheFreshness(t *testing.T) {
 			t.Errorf("wait after %d refusals = %v, want %v", refusals, got, want)
 		}
 	}
-	if got := f.channelWait(channelVideos{ok: true}); got != f.freshness {
-		t.Errorf("wait after an answer = %v, want %v", got, f.freshness)
+	now := time.Now()
+	for name, c := range map[string]struct {
+		uploaded time.Time
+		want     time.Duration
+	}{"a video this week": {now.Add(-5 * 24 * time.Hour), f.freshness}, "nothing for two months": {now.Add(-60 * 24 * time.Hour), time.Hour}} {
+		cv := channelVideos{ok: true, at: now, videos: []youtube.VideoItem{{ID: "v", Uploaded: c.uploaded.UnixMilli()}}}
+		if got := f.channelWait(cv); got != c.want {
+			t.Errorf("%s: wait = %v, want %v", name, got, c.want)
+		}
 	}
 }
 
@@ -45,7 +52,7 @@ func TestFeedIsDueWhenARefusedChannelMayBeAskedAgain(t *testing.T) {
 		"refused three times":     {again, answered, built, false},
 		"older than fresh":        {answered, answered, now.Add(-13 * time.Minute), true},
 	} {
-		snap := &feedSnapshot{generatedAt: c.built.UnixMilli(), retryAt: earliest(f.retryAt(c.main), f.retryAt(c.live))}
+		snap := &feedSnapshot{generatedAt: c.built.UnixMilli(), retryAt: earliest(f.nextAsk(c.main, c.built), f.nextAsk(c.live, c.built))}
 		if got := f.due(snap, now); got != c.want {
 			t.Errorf("%s: due = %v, want %v", name, got, c.want)
 		}
@@ -83,17 +90,18 @@ func TestRefusedChannelComesBackWithoutWaitingForTheFreshness(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	today := time.Now().UnixMilli()
 	answers, calls, refusing := map[string][]string{steady: {"a"}, shy: {"b"}}, map[string]int{}, false
 	f := testFeeds()
-	f.s, f.slots = s, make(chan struct{}, 1)
+	f.s, f.queue = s, newFeedQueue(1, testPace, func(u string) bool { return f.askChannel(u) })
 	f.channel = func(_ context.Context, raw, _ string) (*youtube.Channel, error) {
 		calls[raw]++
 		if refusing && raw == shy {
-			return nil, errors.New("innertube status 429 on browse")
+			return nil, errors.New("this channel does not exist")
 		}
 		ch := &youtube.Channel{}
 		for _, id := range answers[raw] {
-			ch.Videos = append(ch.Videos, youtube.VideoItem{ID: id, URL: "https://www.youtube.com/watch?v=" + id})
+			ch.Videos = append(ch.Videos, youtube.VideoItem{ID: id, URL: "https://www.youtube.com/watch?v=" + id, Uploaded: today})
 		}
 		return ch, nil
 	}
@@ -153,7 +161,7 @@ func TestComingBackShowsTheNewVideos(t *testing.T) {
 			close(release)
 		}
 		f := testFeeds()
-		f.s, f.slots = s, make(chan struct{}, 2)
+		f.s, f.queue = s, newFeedQueue(2, testPace, func(u string) bool { return f.askChannel(u) })
 		f.building, f.again, f.touched = map[string]chan struct{}{}, map[string]bool{}, map[string]time.Time{}
 		f.current[user] = &feedSnapshot{generation: 1, generatedAt: time.Now().Add(-8 * time.Hour).UnixMilli(), videos: []youtube.VideoItem{video("old")},
 			sources: map[string][]string{"https://www.youtube.com/watch?v=old": {channel}}}

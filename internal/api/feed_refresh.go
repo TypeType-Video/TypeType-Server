@@ -11,21 +11,6 @@ const feedRefusalWait = time.Minute
 // feedCatchUpWait is how long a user coming back waits for the new feed before the old one is served.
 const feedCatchUpWait = 2 * time.Second
 
-func (f *feeds) channelWait(cv channelVideos) time.Duration {
-	if cv.ok {
-		return f.freshness
-	}
-	return min(feedRefusalWait<<min(max(cv.refusals-1, 0), 10), f.freshness)
-}
-
-// retryAt is when a refused channel may be asked again, or the zero time when it answered.
-func (f *feeds) retryAt(cv channelVideos) time.Time {
-	if cv.ok {
-		return time.Time{}
-	}
-	return cv.at.Add(f.channelWait(cv))
-}
-
 func earliest(a, b time.Time) time.Time {
 	if a.IsZero() || !b.IsZero() && b.Before(a) {
 		return b
