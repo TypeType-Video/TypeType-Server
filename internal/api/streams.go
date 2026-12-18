@@ -424,6 +424,12 @@ func fillFromToken(resp *streamResponse, m sabr.Meta) {
 	if resp.ViewCount <= 0 && m.ViewCount > 0 {
 		resp.ViewCount = m.ViewCount
 	}
+	if strings.TrimSpace(resp.Description) == "" {
+		resp.Description = m.Description
+	}
+	if len(resp.Tags) == 0 && m.Tags != nil {
+		resp.Tags = m.Tags
+	}
 }
 
 func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamResponse {
