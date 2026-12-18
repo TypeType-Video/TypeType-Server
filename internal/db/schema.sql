@@ -117,6 +117,9 @@ CREATE TABLE IF NOT EXISTS history (
     duration BIGINT NOT NULL,
     progress BIGINT NOT NULL,
     watched_at BIGINT NOT NULL,
+    view_count BIGINT NOT NULL DEFAULT 0,
+    published_at BIGINT NOT NULL DEFAULT -1,
+    metadata_refreshed_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT pk_history PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS subscriptions (

@@ -176,6 +176,7 @@ LEFT JOIN progress p ON p.user_id = h.user_id AND p.video_url = h.url ORDER BY h
 	}
 	rows.Close()
 	s.fillAvatars(ctx, user, items)
+	s.repairListed(user, items)
 	if err := s.markContinueHidden(ctx, user, items); err != nil {
 		s.fail(w, r, err)
 		return
@@ -257,6 +258,7 @@ duration, progress, watched_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
 		s.fail(w, r, err)
 		return
 	}
+	s.completeHistory(r.Context(), user, &it)
 	httpx.JSON(w, http.StatusCreated, it)
 }
 

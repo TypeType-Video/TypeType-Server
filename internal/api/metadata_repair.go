@@ -32,7 +32,7 @@ func (s *Server) lookupStream(ctx context.Context, raw string) (*streamResponse,
 // savedTable is SavedVideoColumns: a saved-video table and its URL column.
 type savedTable struct{ table, url string }
 
-var savedTables = []savedTable{{"playlist_videos", "url"}, {"watch_later", "url"}, {"favorites", "video_url"}}
+var savedTables = []savedTable{{"playlist_videos", "url"}, {"watch_later", "url"}, {"favorites", "video_url"}, {"history", "url"}}
 
 // repairs is UserVideoMetadataRepairService: after a list is read, up to three batches of eight of its videos with
 // missing or day-old metadata are looked up again and written back to every saved list of the user.
@@ -44,21 +44,29 @@ type repairs struct {
 
 var metadataRepairs = &repairs{inFlight: map[string]bool{}, last: map[string]time.Time{}}
 
-func (s *Server) scheduleRepair(key, user string, t savedTable, playlist string) {
-	m := metadataRepairs
+// begin reports whether a repair may start: one at a time per key, and one every five minutes.
+func (m *repairs) begin(key string) bool {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if at, ok := m.last[key]; ok && time.Since(at) < 5*time.Minute || m.inFlight[key] {
-		m.mu.Unlock()
-		return
+		return false
 	}
 	m.inFlight[key], m.last[key] = true, time.Now()
-	m.mu.Unlock()
+	return true
+}
+
+func (m *repairs) end(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.inFlight, key)
+}
+
+func (s *Server) scheduleRepair(key, user string, t savedTable, playlist string) {
+	if !metadataRepairs.begin(key) {
+		return
+	}
 	go func() {
-		defer func() {
-			m.mu.Lock()
-			delete(m.inFlight, key)
-			m.mu.Unlock()
-		}()
+		defer metadataRepairs.end(key)
 		excluded := map[string]bool{}
 		for batch := 1; batch <= 3; batch++ {
 			tried := s.repairBatch(user, t, playlist, excluded)
