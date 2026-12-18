@@ -405,6 +405,25 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 	}
 }
 
+// fillFromToken takes from the token's own answer what a refused or restricted watch page left out.
+func fillFromToken(resp *streamResponse, m sabr.Meta) {
+	if resp.UploaderName == "" {
+		resp.UploaderName = m.Author
+	}
+	if resp.UploaderURL == "" && m.ChannelID != "" {
+		resp.UploaderURL = youtube.ChannelURL(m.ChannelID)
+	}
+	if resp.UploaderAvatarURL == "" {
+		resp.UploaderAvatarURL = m.ChannelAvatar
+	}
+	if resp.ThumbnailURL == "" {
+		resp.ThumbnailURL = m.ThumbnailURL
+	}
+	if resp.ViewCount <= 0 && m.ViewCount > 0 {
+		resp.ViewCount = m.ViewCount
+	}
+}
+
 func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamResponse {
 	resp := streamResponse{ID: id, ViewCount: -1, LikeCount: -1, DislikeCount: -1, Uploaded: -1, UploaderSubscriberCount: -1,
 		Visibility: "public", Tags: []string{}, StreamType: "video_stream", StreamSegments: []youtube.Chapter{},
@@ -441,6 +460,7 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		if resp.Duration == 0 {
 			resp.Duration = in.DurationMs / 1000
 		}
+		fillFromToken(&resp, in.Meta)
 		if !resp.IsLive {
 			resp.VideoOnlyStreams, resp.AudioStreams = sabrStreams(id, in)
 			resp.IsPostLive = in.PostLive
