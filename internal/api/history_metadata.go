@@ -84,12 +84,12 @@ func (s *Server) repairListed(user string, items []historyItem) {
 	}()
 }
 
-// repairHistory looks up the viewings among urls that miss their title, channel, cover or views, a few at a time and
-// under the limit of the recommender's own requests. One that stays without a name is tried again after an hour, without
-// its views after a day.
+// repairHistory looks up the viewings among urls that miss their title, channel, cover or views, a few at a time. One
+// without a name is looked up like a saved video, and again after an hour; one that only misses its views waits for the
+// recommender's limit, which closes while YouTube refuses requests, and is left alone for a day.
 func (s *Server) repairHistory(ctx context.Context, user string, urls []string) {
 	now := time.Now().UnixMilli()
-	rows, err := s.DB.Query(ctx, `SELECT url FROM (SELECT url, max(watched_at) AS at, max(metadata_refreshed_at) AS refreshed,
+	rows, err := s.DB.Query(ctx, `SELECT url, unnamed FROM (SELECT url, max(watched_at) AS at, max(metadata_refreshed_at) AS refreshed,
 bool_and(title = '' OR title LIKE 'YouTube video %') OR max(channel_name) = '' AS unnamed,
 max(thumbnail) = '' OR max(view_count) <= 0 AS partial FROM history WHERE user_id = $1 AND url = ANY($2) GROUP BY url) h
 WHERE unnamed AND refreshed < $3 OR partial AND refreshed < $4 ORDER BY unnamed DESC, at DESC LIMIT $5`,
@@ -98,10 +98,13 @@ WHERE unnamed AND refreshed < $3 OR partial AND refreshed < $4 ORDER BY unnamed 
 		return
 	}
 	var missing []string
+	unnamed := map[string]bool{}
 	for rows.Next() {
 		var url string
-		if rows.Scan(&url) == nil {
+		var nameless bool
+		if rows.Scan(&url, &nameless) == nil {
 			missing = append(missing, url)
+			unnamed[url] = nameless
 		}
 	}
 	rows.Close()
@@ -110,7 +113,7 @@ WHERE unnamed AND refreshed < $3 OR partial AND refreshed < $4 ORDER BY unnamed 
 	for _, url := range missing {
 		if r := s.openedStream(ctx, url); r != nil {
 			known[url] = r
-		} else if store.VideoID(url) == "" || s.rec != nil && s.rec.limiter.TryAcquire(ctx) {
+		} else if store.VideoID(url) == "" || s.rec != nil && (unnamed[url] || s.rec.limiter.TryAcquire(ctx)) {
 			asked = append(asked, url)
 		}
 	}
