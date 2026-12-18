@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -129,5 +130,53 @@ func TestRefusedChannelComesBackWithoutWaitingForTheFreshness(t *testing.T) {
 	}
 	if calls[steady] != asked {
 		t.Fatalf("the retry asked an answering channel again")
+	}
+}
+
+// TestComingBackShowsTheNewVideos runs against the test database (TEST_DATABASE_URL).
+func TestComingBackShowsTheNewVideos(t *testing.T) {
+	s, user, call := accountTest(t, func(s *Server, rt *Router) { rt.Handle("GET", "/subscriptions/feed", s.authed(s.subscriptionFeed)) })
+	const channel = "https://www.youtube.com/channel/UCone"
+	if _, err := s.DB.Exec(context.Background(), "INSERT INTO subscriptions (user_id, channel_url, name, avatar_url, subscribed_at) VALUES ($1, $2, 'c', '', 0)", user, channel); err != nil {
+		t.Fatal(err)
+	}
+	video := func(id string) youtube.VideoItem {
+		return youtube.VideoItem{ID: id, URL: "https://www.youtube.com/watch?v=" + id, UploaderURL: channel}
+	}
+	for name, c := range map[string]struct {
+		slow       bool
+		want       string
+		refreshing bool
+	}{"quick rebuild": {false, "new", false}, "slow rebuild": {true, "old", true}} {
+		release := make(chan struct{})
+		if !c.slow {
+			close(release)
+		}
+		f := testFeeds()
+		f.s, f.slots = s, make(chan struct{}, 2)
+		f.building, f.again, f.touched = map[string]chan struct{}{}, map[string]bool{}, map[string]time.Time{}
+		f.current[user] = &feedSnapshot{generation: 1, generatedAt: time.Now().Add(-8 * time.Hour).UnixMilli(), videos: []youtube.VideoItem{video("old")},
+			sources: map[string][]string{"https://www.youtube.com/watch?v=old": {channel}}}
+		f.gen = 1
+		f.channel = func(context.Context, string, string) (*youtube.Channel, error) {
+			<-release
+			return &youtube.Channel{Videos: []youtube.VideoItem{video("new")}}, nil
+		}
+		s.feeds = f
+		var page struct {
+			Videos     []youtube.VideoItem `json:"videos"`
+			Refreshing bool                `json:"refreshing"`
+		}
+		json.Unmarshal(call("GET", "/subscriptions/feed", "").Body.Bytes(), &page)
+		if len(page.Videos) != 1 || page.Videos[0].ID != c.want || page.Refreshing != c.refreshing {
+			t.Errorf("%s: got %+v refreshing %v, want %q refreshing %v", name, page.Videos, page.Refreshing, c.want, c.refreshing)
+		}
+		f.mu.Lock()
+		built := f.building[user]
+		f.mu.Unlock()
+		if c.slow {
+			close(release)
+			<-built
+		}
 	}
 }

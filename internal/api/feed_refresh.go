@@ -1,9 +1,15 @@
 package api
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // feedRefusalWait is the wait before a refused channel is asked again; it doubles up to the freshness of the feed.
 const feedRefusalWait = time.Minute
+
+// feedCatchUpWait is how long a user coming back waits for the new feed before the old one is served.
+const feedCatchUpWait = 2 * time.Second
 
 func (f *feeds) channelWait(cv channelVideos) time.Duration {
 	if cv.ok {
@@ -31,6 +37,25 @@ func earliest(a, b time.Time) time.Time {
 // without waiting for its freshness. The channels that answered are read from memory.
 func (f *feeds) due(c *feedSnapshot, now time.Time) bool {
 	return now.Sub(time.UnixMilli(c.generatedAt)) > f.freshness || !c.retryAt.IsZero() && now.After(c.retryAt)
+}
+
+// catchUp rebuilds a feed nobody kept fresh while its user was away, and waits a moment for it: served as it was, it
+// would show the videos of the previous visit. A feed too long to rebuild in that time is served old and refreshing.
+func (f *feeds) catchUp(ctx context.Context, user string) {
+	f.mu.Lock()
+	cur, built := f.current[user], f.building[user]
+	f.mu.Unlock()
+	if cur == nil || time.Since(time.UnixMilli(cur.generatedAt)) <= f.freshness {
+		return
+	}
+	if built == nil {
+		built = f.refresh(user)
+	}
+	select {
+	case <-built:
+	case <-time.After(feedCatchUpWait):
+	case <-ctx.Done():
+	}
 }
 
 // publish makes snap the user's feed. One that lists the same videos keeps the generation, so a rebuild that found

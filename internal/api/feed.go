@@ -345,6 +345,9 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	f := s.feeds
+	if cursorRaw == "" {
+		f.catchUp(r.Context(), user)
+	}
 	f.mu.Lock()
 	f.touched[user] = time.Now()
 	cur, prev := f.current[user], f.previous[user]
@@ -356,7 +359,7 @@ func (s *Server) subscriptionFeed(w http.ResponseWriter, r *http.Request, user s
 		httpx.JSON(w, http.StatusAccepted, map[string]any{"code": "subscription_feed_preparing", "retryAfterMs": feedPreparingRetryMs})
 		return
 	}
-	if f.due(cur, time.Now()) {
+	if !building && f.due(cur, time.Now()) {
 		f.refresh(user)
 		building = true
 	}
