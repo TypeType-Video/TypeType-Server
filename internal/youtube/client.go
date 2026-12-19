@@ -53,6 +53,7 @@ type Client struct {
 	// after the page skip a second /next.
 	commentTokens sync.Map
 	refused       atomic.Pointer[func()]
+	answered      atomic.Pointer[func(late bool)]
 	// fallback is the second exit of /next, nextHeld when the egress gets its next chance at it, in Unix ms.
 	fallback *http.Client
 	nextHeld atomic.Int64
@@ -60,6 +61,19 @@ type Client struct {
 
 // OnRefused is OkHttpDownloader.onProviderRefusal: told of every 429 YouTube answers.
 func (c *Client) OnRefused(f func()) { c.refused.Store(&f) }
+
+// OnAnswered is told how every call ended: late when YouTube gave no whole answer in time.
+func (c *Client) OnAnswered(f func(late bool)) { c.answered.Store(&f) }
+
+// noteAnswer leaves out the calls their own viewer gave up on.
+func (c *Client) noteAnswer(err error) {
+	f := c.answered.Load()
+	if f == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	var timeout net.Error
+	(*f)(errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout())
+}
 
 func (c *Client) noteStatus(code int) {
 	if f := c.refused.Load(); code == http.StatusTooManyRequests && f != nil {
@@ -242,6 +256,7 @@ func (c *Client) call(ctx context.Context, ci ClientInfo, endpoint string, body 
 	b, _ := json.Marshal(body)
 	res, err := c.send(ctx, ci, endpoint, b, visitor)
 	if err != nil {
+		c.noteAnswer(err)
 		return nil, err
 	}
 	defer res.Body.Close()
@@ -250,7 +265,9 @@ func (c *Client) call(ctx context.Context, ci ClientInfo, endpoint string, body 
 		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
 		return nil, fmt.Errorf("%w %d on %s", ErrStatus, res.StatusCode, endpoint)
 	}
-	return decodePruned(res.Body, skip)
+	answer, err := decodePruned(res.Body, skip)
+	c.noteAnswer(err)
+	return answer, err
 }
 
 // send posts through the egress, and a /next it refuses through the fallback exit when there is one.
