@@ -28,11 +28,7 @@ func (g *fakeGluetun) handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		ip := "203.0.113.7"
-		if g.down {
-			ip = ""
-		}
-		_, _ = io.WriteString(w, `{"status":"running","public_ip":"`+ip+`"}`)
+		_, _ = io.WriteString(w, `{"status":"running"}`)
 		return
 	}
 	g.calls = append(g.calls, r.URL.Path+" "+string(b))
@@ -53,6 +49,12 @@ func testRotation(t *testing.T, servers []string, known map[string]bool, accept 
 	e := &egressRotation{s: &Server{Log: slog.New(slog.DiscardHandler)}, url: srv.URL, key: "k", servers: servers,
 		refused: map[string]time.Time{}, unknown: map[string]bool{}, forget: func() {}}
 	e.accept = func(_ context.Context, _ string) bool { return accept(e.current) }
+	e.reaches = func(context.Context) bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return !g.down
+	}
+	e.brisk = func(context.Context) bool { return true }
 	return e, g
 }
 

@@ -76,6 +76,7 @@ func (s *Server) startAcceptance() {
 		}
 	}
 	s.acceptance = a
+	s.YT.OnAnswered((&exitPace{suspect: a.tooSlow}).answered)
 	s.Sabr.SetOnHold(func(reason, videoID string, atMs int64) {
 		if reason == "sabr_"+sabr.FailUpstreamRefused {
 			s.refusals.refused(videoID, time.Now())
@@ -176,20 +177,25 @@ func (a *acceptance) recover(reason, last string, refused refusedAt) bool {
 		a.accepted()
 		return false
 	}
+	a.leave(ctx, reason, last)
+	return false
+}
+
+// leave asks for another exit, then tells whether YouTube serves this server.
+func (a *acceptance) leave(ctx context.Context, reason, last string) {
 	if a.rotation != nil {
 		ok := a.rotation.rotate(ctx, reason, last)
 		a.s.Log.Warn("youtube_session exit asked", "reason", reason, "accepted", ok)
 		if ok {
 			a.accepted()
-			return false
+			return
 		}
 	}
 	if a.probe(ctx, last, checkAtMs, "") {
 		a.accepted()
-		return false
+		return
 	}
 	a.health.set(youtubeBlocked)
-	return false
 }
 
 func (a *acceptance) accepted() {

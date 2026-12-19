@@ -16,8 +16,8 @@ import (
 // moves to another VPN server through the gluetun control server, at most once per ten minutes since every viewer
 // shares the exit. A new exit stays only when a token session minted on it is accepted; with named servers the
 // rotation skips those refused within the hour and goes back to the last accepted one when none passes. Each move waits
-// until gluetun reports the tunnel running with a public IP, and a tunnel that does not come back ends the rotation:
-// restarting it again while it reconnects left the exit with no tunnel at all.
+// until YouTube answers through the new tunnel, and a tunnel that does not come back ends the rotation: restarting it
+// again while it reconnects left the exit with no tunnel at all.
 type egressRotation struct {
 	s         *Server
 	url, key  string
@@ -30,6 +30,8 @@ type egressRotation struct {
 	accepted  string
 	accept    func(ctx context.Context, videoID string) bool
 	forget    func()
+	reaches   func(ctx context.Context) bool
+	brisk     func(ctx context.Context) bool
 	settle    time.Duration
 	wait      time.Duration
 	poll      time.Duration
@@ -48,6 +50,8 @@ func newEgressRotation(s *Server) *egressRotation {
 	}
 	e := &egressRotation{s: s, url: strings.TrimRight(u, "/"), key: k, servers: servers, refused: map[string]time.Time{}, unknown: map[string]bool{},
 		settle: 3 * time.Second, wait: tunnelGiveUp, poll: 2 * time.Second}
+	probe := exitProbe{s.Cfg.YoutubeProxyURL, "https://www.youtube.com"}
+	e.reaches, e.brisk = probe.reaches, probe.brisk
 	e.accept = func(ctx context.Context, videoID string) bool {
 		return s.exitServes(ctx, "") && s.acceptance.hunt(ctx, "egress_moved", videoID, refusedAt{}, exitCandidates)
 	}
@@ -80,16 +84,13 @@ func (e *egressRotation) get(ctx context.Context, path string, into any) bool {
 	return res.StatusCode/100 == 2 && json.NewDecoder(res.Body).Decode(into) == nil
 }
 
-// tunnelUp relies on gluetun clearing its public IP when the tunnel goes down and setting it once traffic flows again.
+// tunnelUp asks YouTube itself: gluetun looks its public IP up once, as the tunnel starts, and never again when that
+// fails, so waiting for that IP kept a working exit closed to viewers for ten minutes.
 func (e *egressRotation) tunnelUp(ctx context.Context) bool {
 	var status struct {
 		Status string `json:"status"`
 	}
-	var ip struct {
-		PublicIP string `json:"public_ip"`
-	}
-	return e.get(ctx, "/v1/vpn/status", &status) && status.Status == "running" &&
-		e.get(ctx, "/v1/publicip/ip", &ip) && ip.PublicIP != ""
+	return e.get(ctx, "/v1/vpn/status", &status) && status.Status == "running" && e.reaches(ctx)
 }
 
 // A tunnel can take more than 90 s to come back; giving up then left the exit down, so the rotation keeps polling
@@ -245,8 +246,9 @@ func (e *egressRotation) rotate(ctx context.Context, reason, videoID string) boo
 			}
 		}
 		e.current = server
-		ok := e.accept(ctx, videoID)
-		e.s.Log.Warn("youtube_egress rotated", "reason", reason, "attempt", attempt, "server", server, "accepted", ok)
+		slow := !e.brisk(ctx)
+		ok := !slow && e.accept(ctx, videoID)
+		e.s.Log.Warn("youtube_egress rotated", "reason", reason, "attempt", attempt, "server", server, "slow", slow, "accepted", ok)
 		if ok {
 			e.accepted = server
 			return true
