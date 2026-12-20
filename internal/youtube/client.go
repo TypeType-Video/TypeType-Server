@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"typetype.dev/server/internal/netguard"
 )
 
 // webVersion is the WEB version until the embed page names the current one. YouTube turns the anonymous WEB player
@@ -111,6 +113,7 @@ func newHTTP(proxy string) *http.Client {
 	tr := &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:   true,
+		HTTP2:               netguard.Liveness(),
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     120 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
