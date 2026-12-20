@@ -32,8 +32,11 @@ func (s *Server) historyRoutes(rt *Router) {
 	rt.Handle("GET", "/history", s.authed(s.historyList))
 	rt.Handle("POST", "/history", s.authed(s.historyAdd))
 	rt.Handle("DELETE", "/history/{id}", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
+		// The web replaces the last viewing when a video is watched again: the older ones stay.
+		single := r.URL.Query().Get("viewing") == "single"
 		var url string
-		err := s.DB.QueryRow(r.Context(), "DELETE FROM history WHERE id = $1 AND user_id = $2 RETURNING url", r.PathValue("id"), user).Scan(&url)
+		err := s.DB.QueryRow(r.Context(), `DELETE FROM history WHERE user_id = $2
+AND url = (SELECT url FROM history WHERE id = $1 AND user_id = $2) AND (id = $1 OR NOT $3) RETURNING url`, r.PathValue("id"), user, single).Scan(&url)
 		if isNoRows(err) {
 			plain(w, r, http.StatusNotFound, "Not found")
 			return
