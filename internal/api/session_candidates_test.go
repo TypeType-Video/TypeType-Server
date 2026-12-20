@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"typetype.dev/server/internal/config"
 )
 
 func TestOnlyTheFirstAcceptedCandidateIsPromoted(t *testing.T) {
@@ -56,7 +58,7 @@ func TestNewExitIsJudgedByCandidatesMintedOnIt(t *testing.T) {
 	t.Setenv("YOUTUBE_EGRESS_GLUETUN_API_KEY", "k")
 	f := &fakeChecks{verdicts: []map[string]bool{{"bbb@120000": true}, {}, {}, {"bbb@120000": true}}}
 	a := testAcceptance(f, "bbb")
-	a.s.acceptance = a
+	a.s.acceptance, a.s.Cfg = a, &config.Config{}
 	e := newEgressRotation(a.s)
 
 	if !e.accept(t.Context(), "bbb") {

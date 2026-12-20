@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"typetype.dev/server/internal/netguard"
 )
 
 // Store owns every playback session: lookup by id, the shared googlevideo client, and what they may hold in memory.
@@ -48,6 +50,7 @@ func NewStore(o Options) *Store {
 		Proxy:               nil,
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:   true,
+		HTTP2:               netguard.Liveness(),
 		MaxIdleConnsPerHost: 32,
 		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,

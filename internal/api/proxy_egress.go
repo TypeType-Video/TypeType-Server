@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"typetype.dev/server/internal/netguard"
 )
 
 // googlevideoEgress sends googlevideo requests through the YouTube proxy: their URLs carry the IP that asked for
@@ -21,6 +23,7 @@ func withYoutubeEgress(direct http.RoundTripper, youtubeProxy string) http.Round
 		Proxy:                 http.ProxyURL(u),
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:     true,
+		HTTP2:                 netguard.Liveness(),
 		MaxIdleConnsPerHost:   64,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,

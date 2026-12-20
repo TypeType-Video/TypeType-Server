@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -149,6 +150,10 @@ func commentFrom(vm map[string]any, entities map[string]map[string]any, now time
 	if c.ID == "" {
 		c.ID = Str(vm, "commentId")
 	}
+	if c.Author == "" {
+		// Old custom addresses carry no display name: YouTube only gives "/name".
+		c.Author = channelPathName(Str(author, "channelCommand", "innertubeCommand", "browseEndpoint", "canonicalBaseUrl"))
+	}
 	c.Text = commentHTML(Str(props, "content", "content"))
 	if id := Str(author, "channelId"); id != "" {
 		c.AuthorURL = ChannelURL(id)
@@ -176,4 +181,15 @@ func commentFrom(vm map[string]any, entities map[string]map[string]any, now time
 	}
 	c.IsPinned = Dig(vm, "pinnedText") != nil
 	return c, true
+}
+
+func channelPathName(path string) string {
+	name := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(path, "/"), "c/"), "user/")
+	if strings.HasPrefix(name, "channel/") {
+		return ""
+	}
+	if decoded, err := url.PathUnescape(name); err == nil {
+		return decoded
+	}
+	return name
 }
