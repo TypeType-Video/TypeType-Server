@@ -4,14 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
 	"typetype.dev/server/internal/recommend"
-	"typetype.dev/server/internal/store"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -20,28 +18,18 @@ import (
 type recPools struct {
 	s        *Server
 	mu       sync.Mutex
-	building map[string]bool
-	trend    map[int]trendEntry
+	building map[string]chan struct{}
 	// decoded spares decoding the pool, a few hundred KB, on every home or Shorts page.
 	decoded decodedValues[*recommend.Pool]
 }
 
-type trendEntry struct {
-	items []youtube.VideoItem
-	at    time.Time
-}
-
 const (
 	poolTTL      = time.Hour
-	poolStaleTTL = 24 * time.Hour
+	poolStaleTTL = 3 * 24 * time.Hour
 )
 
 func newRecPools(s *Server) *recPools {
-	return &recPools{s: s, building: map[string]bool{}, trend: map[int]trendEntry{}}
-}
-
-type signals struct {
-	favorites, history, subscriptions []string
+	return &recPools{s: s, building: map[string]chan struct{}{}}
 }
 
 func poolKey(user string, svc int, shorts bool) string {
@@ -60,84 +48,6 @@ func (p *recPools) read(ctx context.Context, key string) (*recommend.Pool, bool)
 	}
 	pool, ok := p.decoded.decode(key, v)
 	return pool, ok && pool != nil
-}
-
-func (p *recPools) trending(ctx context.Context, svc int) []youtube.VideoItem {
-	p.mu.Lock()
-	if e, ok := p.trend[svc]; ok && time.Since(e.at) < 30*time.Minute {
-		p.mu.Unlock()
-		return e.items
-	}
-	p.mu.Unlock()
-	var t []youtube.VideoItem
-	var err error
-	switch svc {
-	case 0:
-		t, err = p.s.YT.Trending(ctx)
-	case 5:
-		t, err = p.s.bilibiliTrending(ctx)
-	case 6:
-		t, err = p.s.niconicoTrending(ctx)
-	}
-	if err != nil {
-		return nil
-	}
-	p.mu.Lock()
-	p.trend[svc] = trendEntry{t, time.Now()}
-	p.mu.Unlock()
-	return t
-}
-
-func (p *recPools) profile(r *http.Request, user string) (*recommend.Profile, *signals, error) {
-	ctx := r.Context()
-	pr := &recommend.Profile{Seen: map[string]bool{}, Subscriptions: map[string]bool{}, Favorites: map[string]bool{}, WatchLater: map[string]bool{},
-		Disliked: map[string]bool{}, ChannelTaste: map[string]int{}}
-	sig := &signals{}
-	rows, err := p.s.DB.Query(ctx, `SELECT 's', channel_url FROM subscriptions WHERE user_id = $1
-UNION ALL (SELECT 'f', video_url FROM favorites WHERE user_id = $1 ORDER BY favorited_at DESC)
-UNION ALL SELECT 'liked channel', channel_url FROM favorites WHERE user_id = $1 AND channel_url <> ''
-UNION ALL SELECT 'd', video_url FROM disliked_videos WHERE user_id = $1
-UNION ALL SELECT 'disliked channel', max(channel_url) FROM history WHERE user_id = $1 AND channel_url <> ''
-AND url IN (SELECT video_url FROM disliked_videos WHERE user_id = $1) GROUP BY url
-UNION ALL SELECT 'w', url FROM watch_later WHERE user_id = $1
-UNION ALL (SELECT 'h', url FROM history WHERE user_id = $1 ORDER BY watched_at DESC LIMIT 240)`, user)
-	if err != nil {
-		return nil, nil, err
-	}
-	for rows.Next() {
-		var kind, v string
-		if rows.Scan(&kind, &v) != nil {
-			continue
-		}
-		switch kind {
-		case "s":
-			pr.Subscriptions[v] = true
-			sig.subscriptions = append(sig.subscriptions, v)
-		case "f":
-			pr.Favorites[v] = true
-			sig.favorites = append(sig.favorites, v)
-		case "liked channel":
-			pr.ChannelTaste[v]++
-		case "disliked channel":
-			pr.ChannelTaste[v]--
-		case "d":
-			pr.Disliked[v] = true
-		case "w":
-			pr.WatchLater[v] = true
-		case "h":
-			pr.Seen[v] = true
-			if len(sig.history) < 60 {
-				sig.history = append(sig.history, v)
-			}
-		}
-	}
-	rows.Close()
-	hidden, err := p.s.listFilter(r, user)
-	if err != nil {
-		return nil, nil, err
-	}
-	pr.Hidden = hidden
-	return pr, sig, nil
 }
 
 func tag(vs []youtube.VideoItem, src recommend.Source, svc int) []recommend.Tagged {
@@ -174,74 +84,109 @@ func (p *recPools) subscriptionVideos(user string, limit int, full bool) []youtu
 	return out
 }
 
-func (p *recPools) related(ctx context.Context, seeds []string, limit int, src recommend.Source) []recommend.Tagged {
-	var uniq []string
-	seen := map[string]bool{}
-	for _, s := range seeds {
-		if s != "" && !seen[s] && len(uniq) < limit {
-			seen[s] = true
-			uniq = append(uniq, s)
-		}
-	}
-	out := make([][]recommend.Tagged, len(uniq))
-	var wg sync.WaitGroup
-	for i, seed := range uniq {
-		wg.Go(func() {
-			id := store.VideoID(seed)
-			if id == "" {
-				return
-			}
-			rel, err := p.s.YT.Related(ctx, id)
-			if err != nil {
-				return
-			}
-			for _, v := range rel {
-				if v.URL != "" && v.URL != seed && len(out[i]) < 10 {
-					out[i] = append(out[i], recommend.Tagged{Video: v, Source: src})
-				}
-			}
-		})
-	}
-	wg.Wait()
-	var all []recommend.Tagged
-	for _, o := range out {
-		all = append(all, o...)
-	}
-	return all
-}
+const (
+	discoveryPerHome = 160
+	// firstPoolWait is how long a first visit waits for its own page before it gets what is at hand.
+	firstPoolWait = 2500 * time.Millisecond
+	// quickPoolWait is how long what is at hand may take, when even the popular videos have to be asked for.
+	quickPoolWait = 5 * time.Second
+	// poorPoolTTL is for a pool built while YouTube refused to say what is beside the videos watched.
+	poorPoolTTL  = 10 * time.Minute
+	enoughStarts = 4
+)
 
-func (p *recPools) build(ctx context.Context, pr *recommend.Profile, sig *signals, user string, svc int, intent recommend.Intent, full, shorts bool) recommend.Pool {
+// build makes the pool of a home page, and how long it may serve. A full one waits for the subscription feed and may ask
+// for neighbours nobody brought yet; the other answers at once from what is already here.
+func (p *recPools) build(ctx context.Context, pr *recommend.Profile, sig *signals, user string, svc int, intent recommend.Intent, full, shorts bool) (recommend.Pool, time.Duration) {
+	pr = pr.Copy()
 	if shorts {
 		return p.buildShorts(ctx, pr, sig, user, svc, intent, full)
 	}
-	if !full {
-		subs := tag(p.subscriptionVideos(user, 60, false), recommend.Subscription, svc)
-		var disc []recommend.Tagged
-		if len(subs) == 0 {
-			disc = tag(p.trending(ctx, svc), recommend.Trending, svc)
-		}
-		return recommend.BuildPool(pr, subs, disc, intent, time.Now())
+	limit, asks := 60, 0
+	var channels []string
+	if full {
+		limit, asks = 240, asksPerHome
+		channels = recommend.WatchedChannels(sig.starts, pr.Subscriptions, watchedChannelsMax)
 	}
-	subs := tag(p.subscriptionVideos(user, 240, true), recommend.Subscription, svc)
-	seeds := make([]string, len(subs))
+	turn := homeTurn(time.Now())
+	seeds := recommend.Seeds(sig.starts, sig.favorites, nil, seedsPerHome, turn)
+	var near, known []recommend.Neighbours
+	var wg sync.WaitGroup
+	wg.Go(func() { near = p.neighbours(ctx, seeds, svc, asks) })
+	wg.Go(func() { known = p.latestOf(ctx, channels, svc, false) })
+	subs := tag(p.subscriptionVideos(user, limit, full), recommend.Subscription, svc)
+	wg.Wait()
+	feed := make([]youtube.VideoItem, len(subs))
 	for i, t := range subs {
-		seeds[i] = t.Video.URL
+		feed[i] = t.Video
+		pr.Subscriptions[t.Video.UploaderURL] = true
 	}
-	var favSeeds []string
-	for _, f := range sig.favorites {
-		if recommend.ServiceID(f) == svc {
-			favSeeds = append(favSeeds, f)
-		}
+	if all := recommend.Seeds(sig.starts, sig.favorites, feed, seedsPerHome, turn); len(all) > len(seeds) {
+		near = append(near, p.neighbours(ctx, all[len(seeds):], svc, max(0, asks-len(seeds)))...)
+		seeds = all
 	}
-	cands := append(p.related(ctx, seeds, 8, recommend.Theme), p.related(ctx, favSeeds, 6, recommend.Exploration)...)
-	cands = append(cands, tag(p.trending(ctx, svc), recommend.Trending, svc)...)
-	var disc []recommend.Tagged
-	for _, t := range recommend.AssembleDiscovery(pr, cands, 48) {
-		if recommend.ServiceID(t.Video.URL) == svc {
-			disc = append(disc, t)
-		}
+	ttl := poolTTL
+	if len(near) < min(enoughStarts, len(seeds)) {
+		ttl = poorPoolTTL
 	}
-	return recommend.BuildPool(pr, subs, disc, intent, time.Now())
+	near = append(near, known...)
+	lists, found := [][]youtube.VideoItem{feed}, 0
+	for _, n := range near {
+		lists, found = append(lists, n.Videos), found+len(n.Videos)
+	}
+	var popular []youtube.VideoItem
+	if found < discoveryPerHome {
+		popular, _ = p.s.trending(ctx, svc)
+		lists = append(lists, popular)
+	}
+	p.markWatched(ctx, pr, user, lists...)
+	disc := recommend.Discover(pr, sig.history, near, popular, discoveryPerHome, time.Now())
+	return recommend.BuildPool(pr, subs, disc, intent, time.Now()), ttl
+}
+
+func (p *recPools) neighbours(ctx context.Context, seeds []recommend.Seed, svc, asks int) []recommend.Neighbours {
+	if svc != 0 {
+		return p.s.providerNeighbours(ctx, svc, seeds)
+	}
+	videos, _ := p.s.neighboursOf(ctx, seeds, asks)
+	return videos
+}
+
+// homeTurn changes with each new pool, so its older starting points change too.
+func homeTurn(now time.Time) int64 { return now.Unix() / int64(poolTTL.Seconds()) }
+
+// store keeps a pool for ttl, and longer as the copy served while the next one is built.
+func (p *recPools) store(ctx context.Context, key string, pool recommend.Pool, ttl time.Duration) {
+	raw, err := pack(pool)
+	if err != nil {
+		return
+	}
+	p.s.Cache.Set(ctx, key, raw, ttl)
+	p.s.Cache.Set(ctx, key+":stale", raw, poolStaleTTL)
+}
+
+// prepare builds a full pool in the background, once at a time for a user; the channel closes when it is kept.
+func (p *recPools) prepare(key string, build func(context.Context) (recommend.Pool, time.Duration)) <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if done, ok := p.building[key]; ok {
+		return done
+	}
+	done := make(chan struct{})
+	p.building[key] = done
+	go func() {
+		defer func() {
+			p.mu.Lock()
+			delete(p.building, key)
+			p.mu.Unlock()
+			close(done)
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		pool, ttl := build(ctx)
+		p.store(ctx, key, pool, ttl)
+	}()
+	return done
 }
 
 func (p *recPools) resolve(r *http.Request, user string, svc int, intent recommend.Intent, shorts bool) (*recommend.Pool, error) {
@@ -249,33 +194,28 @@ func (p *recPools) resolve(r *http.Request, user string, svc int, intent recomme
 	if pool, ok := p.read(r.Context(), key); ok {
 		return pool, nil
 	}
-	pr, sig, err := p.profile(r, user)
+	pr, sig, err := p.profile(r, user, svc)
 	if err != nil {
 		return nil, err
 	}
-	p.mu.Lock()
-	start := !p.building[key]
-	p.building[key] = true
-	p.mu.Unlock()
-	if start {
-		go func() {
-			defer func() {
-				p.mu.Lock()
-				delete(p.building, key)
-				p.mu.Unlock()
-			}()
-			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-			defer cancel()
-			pool := p.build(ctx, pr, sig, user, svc, intent, true, shorts)
-			b, _ := json.Marshal(pool)
-			p.s.Cache.Set(ctx, key, string(b), poolTTL)
-			p.s.Cache.Set(ctx, key+":stale", string(b), poolStaleTTL)
-		}()
-	}
+	done := p.prepare(key, func(ctx context.Context) (recommend.Pool, time.Duration) {
+		return p.build(ctx, pr, sig, user, svc, intent, true, shorts)
+	})
 	if pool, ok := p.read(r.Context(), key+":stale"); ok {
 		return pool, nil
 	}
-	pool := p.build(r.Context(), pr, sig, user, svc, intent, false, shorts)
+	select {
+	case <-done:
+		if pool, ok := p.read(r.Context(), key); ok {
+			return pool, nil
+		}
+	case <-time.After(firstPoolWait):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), quickPoolWait)
+	defer cancel()
+	pool, _ := p.build(ctx, pr, sig, user, svc, intent, false, shorts)
 	return &pool, nil
 }
 

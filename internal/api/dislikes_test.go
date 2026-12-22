@@ -58,7 +58,7 @@ VALUES ($1, $1, $2, 't', '', '', 'bad channel', 'x', 100, 40, 1)`, user, a); err
 		t.Fatal(err)
 	}
 	s.DB.Exec(ctx, "UPDATE favorites SET channel_url = 'good channel' WHERE user_id = $1", user)
-	taste, _, err := (&recPools{s: s}).profile(httptest.NewRequest("GET", "/", nil), user)
+	taste, _, err := (&recPools{s: s}).profile(httptest.NewRequest("GET", "/", nil), user, 0)
 	if err != nil || !taste.Disliked[a] || taste.ChannelTaste["bad channel"] != -1 || taste.ChannelTaste["good channel"] != 1 {
 		t.Fatalf("what the home page learns: %+v %v", taste, err)
 	}

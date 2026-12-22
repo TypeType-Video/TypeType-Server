@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -87,7 +86,7 @@ func (s *Server) warmHome(user string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	r, _ := http.NewRequestWithContext(ctx, "GET", "/recommendations/home", nil)
-	pr, sig, err := s.recs.profile(r, user)
+	pr, sig, err := s.recs.profile(r, user, 0)
 	if err != nil {
 		return
 	}
@@ -95,12 +94,8 @@ func (s *Server) warmHome(user string) {
 		if !shorts && s.homeServedElsewhere(ctx, user) {
 			continue
 		}
-		pool := s.recs.build(ctx, pr, sig, user, 0, recommend.IntentAuto, true, shorts)
-		if b, err := json.Marshal(pool); err == nil {
-			key := poolKey(user, 0, shorts)
-			s.Cache.Set(ctx, key, string(b), poolTTL)
-			s.Cache.Set(ctx, key+":stale", string(b), poolStaleTTL)
-		}
+		pool, ttl := s.recs.build(ctx, pr, sig, user, 0, recommend.IntentAuto, true, shorts)
+		s.recs.store(ctx, poolKey(user, 0, shorts), pool, ttl)
 	}
 }
 
