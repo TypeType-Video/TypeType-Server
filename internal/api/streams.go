@@ -408,7 +408,8 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 }
 
 // fillFromToken takes from the token's own answer what a refused or restricted watch page left out.
-func fillFromToken(resp *streamResponse, m sabr.Meta) {
+func fillFromToken(resp *streamResponse, in *sabr.Info) {
+	m := in.Meta
 	if resp.UploaderName == "" {
 		resp.UploaderName = m.Author
 	}
@@ -430,6 +431,34 @@ func fillFromToken(resp *streamResponse, m sabr.Meta) {
 	if len(resp.Tags) == 0 && m.Tags != nil {
 		resp.Tags = m.Tags
 	}
+	if len(resp.Subtitles) == 0 {
+		resp.Subtitles = tokenSubtitles(in.Captions)
+	}
+	if len(resp.PreviewFrames) == 0 {
+		resp.PreviewFrames = tokenFrames(in.Storyboards)
+	}
+}
+
+func tokenSubtitles(captions []sabr.Caption) []youtube.Subtitle {
+	out := []youtube.Subtitle{}
+	for _, c := range captions {
+		if sub, ok := youtube.NewSubtitle(c.URL, c.Language, c.VssID); ok {
+			out = append(out, sub)
+		}
+	}
+	return out
+}
+
+func tokenFrames(boards []sabr.Storyboard) []youtube.Frames {
+	out := []youtube.Frames{}
+	for _, b := range boards {
+		if b.URL == "" || b.IntervalMs <= 0 {
+			continue
+		}
+		out = append(out, youtube.NewFrames(b.URL, youtube.Frames{FrameWidth: b.Width, FrameHeight: b.Height, TotalCount: b.Count,
+			DurationPerFrame: b.IntervalMs, FramesPerPageX: b.Columns, FramesPerPageY: b.Rows}))
+	}
+	return out
 }
 
 func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamResponse {
@@ -468,7 +497,7 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		if resp.Duration == 0 {
 			resp.Duration = in.DurationMs / 1000
 		}
-		fillFromToken(&resp, in.Meta)
+		fillFromToken(&resp, in)
 		if !resp.IsLive {
 			resp.VideoOnlyStreams, resp.AudioStreams = sabrStreams(id, in)
 			resp.IsPostLive = in.PostLive

@@ -101,6 +101,26 @@ type Info struct {
 	Broadcast   bool
 	PostLive    bool
 	Meta        Meta
+	Captions    []Caption
+	Storyboards []Storyboard
+}
+
+// Caption is one caption track of the player answer the session was made from.
+type Caption struct {
+	URL      string `json:"baseUrl"`
+	Language string `json:"languageCode"`
+	VssID    string `json:"vssId"`
+}
+
+// Storyboard is one size of the seek bar images, $M standing for the page in the address.
+type Storyboard struct {
+	URL        string `json:"templateUrl"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	Count      int    `json:"count"`
+	Columns    int    `json:"columns"`
+	Rows       int    `json:"rows"`
+	IntervalMs int    `json:"intervalMs"`
 }
 
 // Meta is the video metadata the token session carries along with the formats.
@@ -136,6 +156,9 @@ type tokenSession struct {
 	TokenGenerate string   `json:"tokenGeneration"`
 	UserAgent     string   `json:"userAgent"`
 	Metadata      Meta     `json:"metadata"`
+
+	Captions    []Caption    `json:"captions"`
+	Storyboards []Storyboard `json:"storyboards"`
 }
 
 // b64any decodes standard or URL-safe base64, padded or not.
@@ -156,7 +179,7 @@ func parseSession(videoID string, raw []byte) (*Info, error) {
 	in := &Info{VideoID: videoID, BaseURL: t.URL, Ustreamer: b64any(t.Ustreamer), PoToken: b64any(t.StreamingPot),
 		VisitorData: t.VisitorData, ClientID: mwebClientID, ClientVer: "2.20250122.04.00", UserAgent: mwebUA,
 		Formats: t.Formats, DurationMs: t.DurationMs, Title: t.Title, Live: t.HlsManifest != nil && *t.HlsManifest != "",
-		Meta: t.Metadata}
+		Meta: t.Metadata, Captions: t.Captions, Storyboards: t.Storyboards}
 	if t.HlsManifest != nil {
 		in.HlsURL = *t.HlsManifest
 	}
