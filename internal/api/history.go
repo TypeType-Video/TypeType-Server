@@ -139,7 +139,9 @@ func (s *Server) historyList(w http.ResponseWriter, r *http.Request, user string
 		offset = *o
 	}
 	where, args := "user_id = $1", []any{user}
-	if q := r.URL.Query().Get("q"); strings.TrimSpace(q) != "" {
+	q := r.URL.Query().Get("q")
+	searching := strings.TrimSpace(q) != ""
+	if searching {
 		args = append(args, "%"+strings.ToLower(q)+"%")
 		where += " AND (lower(title) LIKE $2 OR lower(channel_name) LIKE $2)"
 	}
@@ -153,13 +155,23 @@ func (s *Server) historyList(w http.ResponseWriter, r *http.Request, user string
 	}
 	ctx := r.Context()
 	var total int64
-	if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM history WHERE "+where, args...).Scan(&total); err != nil {
-		s.fail(w, r, err)
-		return
+	count := func() error {
+		return s.DB.QueryRow(ctx, "SELECT count(*) FROM history WHERE "+where, args...).Scan(&total)
+	}
+	// A search reads every title of the user: it counts its matches in the same pass. The plain list counts from the
+	// index alone.
+	matches := "count(*) OVER ()"
+	if !searching {
+		matches = "0"
+		if err := count(); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	rows, err := s.DB.Query(ctx, `SELECT h.id, h.url, h.title, h.thumbnail, h.channel_name, h.channel_url, h.channel_avatar, h.duration,
-GREATEST(h.progress, COALESCE(p.position, 0) / 1000), h.watched_at
-FROM (SELECT * FROM history WHERE `+where+` ORDER BY watched_at DESC, id DESC LIMIT `+strconv.FormatInt(limit, 10)+` OFFSET `+strconv.FormatInt(offset, 10)+`) h
+GREATEST(h.progress, COALESCE(p.position, 0) / 1000), h.watched_at, page.matches
+FROM (SELECT id, `+matches+` AS matches FROM history WHERE `+where+` ORDER BY watched_at DESC, id DESC LIMIT `+strconv.FormatInt(limit, 10)+` OFFSET `+strconv.FormatInt(offset, 10)+`) page
+JOIN history h ON h.id = page.id
 LEFT JOIN progress p ON p.user_id = h.user_id AND p.video_url = h.url ORDER BY h.watched_at DESC, h.id DESC`, args...)
 	if err != nil {
 		s.fail(w, r, err)
@@ -168,16 +180,24 @@ LEFT JOIN progress p ON p.user_id = h.user_id AND p.video_url = h.url ORDER BY h
 	items := []historyItem{}
 	for rows.Next() {
 		var it historyItem
+		var found int64
 		if err := rows.Scan(&it.ID, &it.URL, &it.Title, &it.Thumbnail, &it.ChannelName, &it.ChannelURL, &it.ChannelAvatar,
-			&it.Duration, &it.Progress, &it.WatchedAt); err != nil {
+			&it.Duration, &it.Progress, &it.WatchedAt, &found); err != nil {
 			rows.Close()
 			s.fail(w, r, err)
 			return
 		}
 		it.Title, it.Thumbnail = store.FallbackTitle(it.Title, it.URL), store.FallbackThumbnail(it.Thumbnail, it.URL)
 		items = append(items, it)
+		total = max(total, found)
 	}
 	rows.Close()
+	if searching && len(items) == 0 && offset > 0 {
+		if err := count(); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	s.fillAvatars(ctx, user, items)
 	s.repairListed(user, items)
 	if err := s.markContinueHidden(ctx, user, items); err != nil {
