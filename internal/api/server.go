@@ -61,6 +61,7 @@ type Server struct {
 	subs             *subtitles
 	deArrow          *dearrow
 	bili             *bilibili.Client
+	biliGuard        biliGuard
 	nico             *niconico.Client
 	links            *shortLinks
 	emoji            *openMoji

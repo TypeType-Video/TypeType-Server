@@ -86,6 +86,11 @@ func (s *Server) bilibiliStream(w http.ResponseWriter, r *http.Request) {
 		s.bilibiliLive(ctx, w, r, raw, user, hidden, focus)
 		return
 	}
+	if r.URL.Query().Get("intent") == "preview" && !s.biliGuard.allowPreview(time.Now()) {
+		w.Header().Set("Retry-After", "30")
+		httpx.Error(w, r, http.StatusTooManyRequests, "Too many videos prepared in advance", "preview_limited")
+		return
+	}
 	began := time.Now()
 	var relatedMs int64
 	relc := make(chan []youtube.VideoItem, 1)
@@ -115,6 +120,7 @@ func (s *Server) bilibiliStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		s.Log.Warn("bilibili_stream", "bvid", bilibili.BVID(raw), "account", account, "err", err)
 		switch {
 		case errors.Is(err, bilibili.ErrRiskControl):
 			w.Header().Set("Retry-After", "30")

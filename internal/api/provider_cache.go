@@ -44,12 +44,17 @@ func (s *Server) bilibiliVideo(ctx context.Context, raw string) (*bilibili.Video
 	}
 	n := strconv.Itoa(part)
 	return fromProvider(s, ctx, "bilibili:video:v1:"+bv+":"+n, providerVideoTTL, func(ctx context.Context) (*bilibili.Video, error) {
-		return s.bili.Video(ctx, "https://www.bilibili.com/video/"+bv+"?p="+n)
+		if s.biliGuard.holding(time.Now()) {
+			return nil, bilibili.ErrRiskControl
+		}
+		v, err := s.bili.Video(ctx, "https://www.bilibili.com/video/"+bv+"?p="+n)
+		s.biliGuard.answered(err, time.Now())
+		return v, err
 	})
 }
 
 func (s *Server) bilibiliRelated(ctx context.Context, bv string) []youtube.VideoItem {
-	if bv == "" {
+	if bv == "" || s.biliGuard.holding(time.Now()) {
 		return nil
 	}
 	list, _ := fromProvider(s, ctx, "bilibili:related:v1:"+bv, providerRelatedTTL, func(ctx context.Context) ([]youtube.VideoItem, error) {
