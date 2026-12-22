@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -107,18 +108,20 @@ func (s *Server) neighboursOf(ctx context.Context, seeds []recommend.Seed, asks 
 
 // providerNeighbours is neighboursOf for Bilibili and NicoNico, whose answers the server already keeps by video.
 func (s *Server) providerNeighbours(ctx context.Context, svc int, seeds []recommend.Seed) []recommend.Neighbours {
-	var out []recommend.Neighbours
-	for _, seed := range seeds[:min(providerSeeds, len(seeds))] {
-		var videos []youtube.VideoItem
-		switch svc {
-		case 5:
-			videos = s.bilibiliRelated(ctx, bilibili.BVID(seed.URL))
-		case 6:
-			videos = s.niconicoRelated(ctx, niconico.IDRe.FindString(seed.URL))
-		}
-		if len(videos) > 0 {
-			out = append(out, recommend.Neighbours{Seed: seed, Videos: videos})
-		}
+	seeds = seeds[:min(providerSeeds, len(seeds))]
+	found := make([]recommend.Neighbours, len(seeds))
+	var wg sync.WaitGroup
+	for i, seed := range seeds {
+		wg.Go(func() {
+			found[i].Seed = seed
+			switch svc {
+			case 5:
+				found[i].Videos = s.bilibiliRelated(ctx, bilibili.BVID(seed.URL))
+			case 6:
+				found[i].Videos = s.niconicoRelated(ctx, niconico.IDRe.FindString(seed.URL))
+			}
+		})
 	}
-	return out
+	wg.Wait()
+	return slices.DeleteFunc(found, func(n recommend.Neighbours) bool { return len(n.Videos) == 0 })
 }
