@@ -1,10 +1,7 @@
 package api
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"slices"
 	"strings"
@@ -124,29 +121,14 @@ func settleVideos(tab string, videos []youtube.VideoItem) {
 	}
 }
 
-// packers are reused: a new one allocates 1.2 MB of tables to write 2 KB.
-var packers = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
-
 func packChannel(cv channelVideos) (string, error) {
-	var b bytes.Buffer
-	z := packers.Get().(*gzip.Writer)
-	defer packers.Put(z)
-	z.Reset(&b)
-	if err := json.NewEncoder(z).Encode(storedChannel{cv.at.UnixMilli(), cv.videos}); err != nil {
-		return "", err
-	}
-	err := z.Close()
-	return b.String(), err
+	return pack(storedChannel{cv.at.UnixMilli(), cv.videos})
 }
 
 // unpackChannel leaves out the lives of an answer too old to say they still run: the feed shows those first.
 func unpackChannel(raw string) (channelVideos, bool) {
-	z, err := gzip.NewReader(bytes.NewReader([]byte(raw)))
-	if err != nil {
-		return channelVideos{}, false
-	}
 	var st storedChannel
-	if json.NewDecoder(z).Decode(&st) != nil {
+	if !unpack(raw, &st) {
 		return channelVideos{}, false
 	}
 	cv := channelVideos{videos: st.Videos, ok: true, at: time.UnixMilli(st.At)}
