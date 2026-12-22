@@ -64,6 +64,7 @@ type Client struct {
 	cookieExpires int64
 	mixin         string
 	mixinDay      string
+	cids          cidMemory
 }
 
 func NewClient(h *http.Client) *Client {

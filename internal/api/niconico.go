@@ -86,13 +86,13 @@ func (s *Server) niconicoStream(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	began := time.Now()
 	var relatedMs int64
-	relc := make(chan []map[string]any, 1)
+	relc := make(chan []youtube.VideoItem, 1)
 	go func() {
-		rel, _ := s.nico.Related(ctx, id)
+		rel := s.niconicoRelated(ctx, id)
 		relatedMs = time.Since(began).Milliseconds()
 		relc <- rel
 	}()
-	v, err := s.nico.Watch(ctx, id)
+	v, err := s.niconicoVideo(ctx, id)
 	watchMs := time.Since(began).Milliseconds()
 	if err != nil {
 		if errors.Is(err, niconico.ErrUnavailable) {
@@ -171,8 +171,8 @@ func (s *Server) niconicoStream(w http.ResponseWriter, r *http.Request) {
 	related := <-relc
 	s.Log.Info("niconico_stream", "videoId", id, "watchMs", watchMs, "mediaMs", mediaMs, "relatedMs", relatedMs,
 		"totalMs", time.Since(began).Milliseconds())
-	for _, o := range related {
-		if it, ok := niconicoRelatedItem(o); ok && !hidden(it) && (focus == nil || focus.keepsFeedVideo(it)) && access.allowsUploader(it.UploaderURL, it.UploaderName) {
+	for _, it := range related {
+		if !hidden(it) && (focus == nil || focus.keepsFeedVideo(it)) && access.allowsUploader(it.UploaderURL, it.UploaderName) {
 			resp.RelatedStreams = append(resp.RelatedStreams, it)
 		}
 	}

@@ -18,6 +18,7 @@ type extractFail struct {
 	Message string `json:"message"`
 	Code    string `json:"code"`
 	bad     bool
+	cause   error
 }
 
 type admitKind int

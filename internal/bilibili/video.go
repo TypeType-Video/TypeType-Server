@@ -242,9 +242,22 @@ func codeErr(res map[string]any, what string) error {
 
 // Video loads a video's metadata and its DASH streams, like BillibiliStreamExtractor for an ordinary video.
 func (c *Client) Video(ctx context.Context, rawURL string) (*Video, error) {
-	bv := BVID(rawURL)
+	bv, p := BVID(rawURL), Part(rawURL)
 	if bv == "" {
 		return nil, fmt.Errorf("%w: no BV id", ErrUnavailable)
+	}
+	type played struct {
+		cid  int64
+		play map[string]any
+		err  error
+	}
+	var ahead chan played
+	if cid := c.cids.get(bv); cid > 0 && p == 1 {
+		ahead = make(chan played, 1)
+		go func() {
+			play, err := c.playURL(ctx, bv, cid, rawURL)
+			ahead <- played{cid, play, err}
+		}()
 	}
 	view, err := c.Get(ctx, "https://api.bilibili.com/x/web-interface/wbi/view?bvid="+bv, rawURL)
 	if err != nil {
@@ -258,14 +271,11 @@ func (c *Client) Video(ctx context.Context, rawURL string) (*Video, error) {
 		OwnerName: str(obj(d, "owner"), "name"), OwnerFace: str(obj(d, "owner"), "face"), OwnerMid: num(obj(d, "owner")["mid"]),
 		Views: num(obj(d, "stat")["view"]), Likes: num(obj(d, "stat")["like"]), PubDate: num(d["pubdate"])}
 	pages := arr(d, "pages")
-	p := 1
-	if u, err := url.Parse(rawURL); err == nil && u.Query().Has("p") {
-		if p, err = strconv.Atoi(u.Query().Get("p")); err != nil || p < 1 || p > len(pages) {
-			return nil, fmt.Errorf("%w: page out of range", ErrUnavailable)
-		}
-	}
 	if len(pages) == 0 {
 		return nil, fmt.Errorf("%w: no pages", ErrUnavailable)
+	}
+	if p < 1 || p > len(pages) {
+		return nil, fmt.Errorf("%w: page out of range", ErrUnavailable)
 	}
 	v.Collections = collections(d)
 	for i, x := range pages {
@@ -277,19 +287,20 @@ func (c *Client) Video(ctx context.Context, rawURL string) (*Video, error) {
 	if v.CID <= 0 {
 		v.CID = num(d["cid"])
 	}
-	params := map[string]string{"avid": strconv.FormatInt(BV2AV(bv), 10), "bvid": bv, "cid": strconv.FormatInt(v.CID, 10), "qn": "120",
-		"fnver": "0", "fnval": "4048", "fourk": "1", "try_look": "1", "web_location": "1315873"}
-	for k, val := range c.DmImgParams() {
-		params[k] = val
+	if p == 1 {
+		c.cids.put(bv, v.CID)
 	}
-	signed, err := c.Signed(ctx, "https://api.bilibili.com/x/player/wbi/playurl", params)
-	if err != nil {
-		return nil, err
+	var answer played
+	if ahead != nil {
+		answer = <-ahead
 	}
-	play, err := c.Get(ctx, signed, rawURL)
-	if err != nil {
-		return nil, err
+	if answer.cid != v.CID {
+		answer.play, answer.err = c.playURL(ctx, bv, v.CID, rawURL)
 	}
+	if answer.err != nil {
+		return nil, answer.err
+	}
+	play := answer.play
 	if err := codeErr(play, "playurl"); err != nil {
 		return nil, err
 	}
@@ -319,6 +330,32 @@ func (c *Client) Video(ctx context.Context, rawURL string) (*Video, error) {
 	return v, nil
 }
 
+// Part is the part of the video a link opens, or 0 when it is not a number.
+func Part(rawURL string) int {
+	u, err := url.Parse(rawURL)
+	if err != nil || !u.Query().Has("p") {
+		return 1
+	}
+	n, err := strconv.Atoi(u.Query().Get("p"))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func (c *Client) playURL(ctx context.Context, bv string, cid int64, rawURL string) (map[string]any, error) {
+	params := map[string]string{"avid": strconv.FormatInt(BV2AV(bv), 10), "bvid": bv, "cid": strconv.FormatInt(cid, 10), "qn": "120",
+		"fnver": "0", "fnval": "4048", "fourk": "1", "try_look": "1", "web_location": "1315873"}
+	for k, val := range c.DmImgParams() {
+		params[k] = val
+	}
+	signed, err := c.Signed(ctx, "https://api.bilibili.com/x/player/wbi/playurl", params)
+	if err != nil {
+		return nil, err
+	}
+	return c.Get(ctx, signed, rawURL)
+}
+
 // Related is the "related videos" list of the watch page.
 func (c *Client) Related(ctx context.Context, bv string) ([]map[string]any, error) {
 	res, err := c.Get(ctx, "https://api.bilibili.com/x/web-interface/archive/related?bvid="+bv, wwwReferer)
@@ -328,6 +365,7 @@ func (c *Client) Related(ctx context.Context, bv string) ([]map[string]any, erro
 	var out []map[string]any
 	for _, x := range arr(res, "data") {
 		if o, ok := x.(map[string]any); ok {
+			c.cids.put(str(o, "bvid"), num(o["cid"]))
 			out = append(out, o)
 		}
 	}
@@ -343,6 +381,7 @@ func (c *Client) Trending(ctx context.Context) ([]map[string]any, error) {
 	var out []map[string]any
 	for _, x := range arr(obj(res, "data"), "item") {
 		if o, ok := x.(map[string]any); ok {
+			c.cids.put(str(o, "bvid"), num(o["cid"]))
 			out = append(out, o)
 		}
 	}
