@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"math"
 	"net/http/httptest"
@@ -60,6 +61,19 @@ func TestJSONWritesWhatTheV1EncoderWrote(t *testing.T) {
 		JSON(w, 200, v)
 		if want := oldMarshal(t, v); !bytes.Equal(w.Body.Bytes(), want) {
 			t.Fatalf("value %d:\n%s\nwant\n%s", i, w.Body.Bytes()[:min(300, w.Body.Len())], want[:min(300, len(want))])
+		}
+	}
+}
+
+func TestErrorOfAViewerWhoLeftIsNotAServerFailure(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	r := httptest.NewRequest("GET", "/", nil).WithContext(ctx)
+	leave()
+	for status, want := range map[int]int{502: ClientClosedRequest, 503: ClientClosedRequest, 404: 404} {
+		w := httptest.NewRecorder()
+		Error(w, r, status, "message", "code")
+		if w.Code != want {
+			t.Fatalf("status %d answered %d, want %d", status, w.Code, want)
 		}
 	}
 }

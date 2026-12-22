@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"net/http"
 	"sync"
 )
+
+// ClientClosedRequest is what nginx logs for a client that left before the answer.
+const ClientClosedRequest = 499
 
 type ctxKey int
 
@@ -85,7 +89,13 @@ func RawJSON(w http.ResponseWriter, status int, b []byte) {
 	w.Write(b)
 }
 
+// Error answers an ErrorResponse. A viewer who left makes the calls behind the request fail: that is a 499, never a
+// server failure.
 func Error(w http.ResponseWriter, r *http.Request, status int, msg, code string) {
+	if status >= http.StatusInternalServerError && r != nil && errors.Is(r.Context().Err(), context.Canceled) {
+		w.WriteHeader(ClientClosedRequest)
+		return
+	}
 	body := ErrorBody{Error: msg, Code: code}
 	if r != nil {
 		if id := RequestID(r.Context()); id != "" {
