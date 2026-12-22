@@ -83,8 +83,8 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv := &Server{Cfg: cfg, DB: db, Cache: c, Log: log, Admin: store.NewAdmin(db),
 		Auth: auth.NewService(db, cfg.JWTSecret, auth.SessionConfigFromEnv()), features: loadFeatures(cfg),
 		Sabr: sabr.NewStore(sabr.Options{TokenURL: cfg.SubtitleService, ProxyURL: cfg.YoutubeProxyURL,
-			Idle:        time.Duration(max(60, config.IntEnv("SABR_IDLE_EVICTION_SECONDS", 240))) * time.Second,
-			BudgetBytes: int64(max(64, config.IntEnv("SABR_SESSION_BYTE_BUDGET_MB", 512))) << 20}),
+			Idle:        time.Duration(max(60, config.IntEnv("SABR_IDLE_EVICTION_SECONDS", 60))) * time.Second,
+			BudgetBytes: config.SessionBudget()}),
 		YT: youtube.NewClient(cfg.YoutubeProxyURL), sponsor: newSponsorBlock(c, log), ryd: newReturnYoutubeDislike(c, log), proxyClient: newProxyClient(cfg.YoutubeProxyURL), notices: newNoticeHub(), remote: newRemoteHub(), activity: newActivity(), emoji: newOpenMoji(), twitch: newTwitch(), dl: newDownloader(cfg.DownloaderURL),
 		zones: zones{
 			extraction: httpx.NewZone(60, w), dearrow: httpx.NewZone(600, w), streams: httpx.NewZone(360, w),

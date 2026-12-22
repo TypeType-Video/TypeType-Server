@@ -4,8 +4,6 @@ import (
 	"log/slog"
 	"os"
 	"runtime/debug"
-	"strconv"
-	"strings"
 
 	"typetype.dev/server/internal/config"
 )
@@ -18,7 +16,7 @@ func setMemoryLimit(log *slog.Logger) {
 	if os.Getenv("GOMEMLIMIT") != "" {
 		return
 	}
-	limit := heapLimit(int64(max(64, config.IntEnv("SABR_SESSION_BYTE_BUDGET_MB", 512)))<<20, cgroupLimit())
+	limit := heapLimit(config.SessionBudget(), config.ContainerMemory())
 	debug.SetMemoryLimit(limit)
 	log.Info("memory limit", "mb", limit>>20)
 }
@@ -29,16 +27,4 @@ func heapLimit(budget, cgroup int64) int64 {
 		limit = max(64<<20, cgroup*9/10-budget)
 	}
 	return limit
-}
-
-func cgroupLimit() int64 {
-	b, err := os.ReadFile("/sys/fs/cgroup/memory.max")
-	if err != nil {
-		return 0
-	}
-	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	if err != nil {
-		return 0
-	}
-	return n
 }
