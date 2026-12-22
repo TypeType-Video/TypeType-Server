@@ -213,20 +213,27 @@ func (s *Server) cachedSuggestions(ctx context.Context, svc int, q string) ([]st
 
 // filterSearchPage drops what the user blocked and what their access rules do not allow.
 func (s *Server) filterSearchPage(r *http.Request, user string, page *youtube.SearchPage) {
+	var blocked func(youtube.VideoItem) bool
 	if user != "" {
-		if blocked, err := s.listFilter(r, user); err == nil {
-			kept := page.Items[:0]
-			for _, v := range page.Items {
-				if !blocked(v) {
-					kept = append(kept, v)
-				}
-			}
-			page.Items = kept
-		}
+		blocked, _ = s.listFilter(r, user)
 	}
-	if access := s.accessFor(r.Context(), user); access != nil {
+	restrictSearch(page, blocked, s.accessFor(r.Context(), user))
+}
+
+// restrictSearch copies what it keeps: the page may come from the shared public cache.
+func restrictSearch(page *youtube.SearchPage, blocked func(youtube.VideoItem) bool, access *accessProfile) {
+	if blocked != nil {
+		kept := make([]youtube.VideoItem, 0, len(page.Items))
+		for _, v := range page.Items {
+			if !blocked(v) {
+				kept = append(kept, v)
+			}
+		}
+		page.Items = kept
+	}
+	if access != nil {
 		page.Items = access.filter(page.Items)
-		kept := page.Channels[:0]
+		kept := make([]youtube.ChannelResult, 0, len(page.Channels))
 		for _, c := range page.Channels {
 			if access.allowsChannel(c.URL, c.Name) {
 				kept = append(kept, c)
