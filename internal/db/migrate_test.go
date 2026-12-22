@@ -64,6 +64,50 @@ func TestMigrateSkipsWhatAPeerAppliedWhileWaiting(t *testing.T) {
 	}
 }
 
+// TestMigrateRepairsIncompleteRows needs PostgreSQL (TEST_DATABASE_URL): an older base gets its missing titles, thumbnails
+// and favorite details back, complete rows stay as they are, and the indexes no query uses are gone.
+func TestMigrateRepairsIncompleteRows(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	fresh := freshDatabase(ctx, t, dsn)
+	pool, err := Open(ctx, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO history (id, user_id, url, title, thumbnail, channel_name, channel_url, channel_avatar, duration, progress, watched_at) VALUES
+('a', 'u', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', '', '', 'Channel', 'c', 'avatar', 60, 0, 1),
+('b', 'u', 'https://www.twitch.tv/videos/1', '', '', 'Channel', 'c', 'avatar', 60, 0, 1),
+('c', 'u', 'https://www.youtube.com/watch?v=ccccccccccc', 'Kept', 'kept.jpg', 'Channel', 'c', 'avatar', 60, 0, 1);
+INSERT INTO favorites (user_id, video_url, favorited_at, title, channel_name) VALUES
+('u', 'https://www.youtube.com/watch?v=ccccccccccc', 1, '', 'Mine');
+CREATE EXTENSION pg_trgm;
+CREATE INDEX idx_history_title_trgm ON history USING gin (lower(title) gin_trgm_ops);
+UPDATE go_schema_state SET digest = 'an older schema'`); err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	if pool, err = Open(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, c := range []struct{ query, want string }{
+		{"SELECT title || ' ' || thumbnail FROM history WHERE id = 'a'", "YouTube video aaaaaaaaaaa https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg"},
+		{"SELECT title || ' ' || thumbnail FROM history WHERE id = 'b'", " "},
+		{"SELECT title || ' ' || thumbnail FROM history WHERE id = 'c'", "Kept kept.jpg"},
+		{"SELECT channel_name || ' ' || duration || ' ' || channel_avatar FROM favorites", "Mine 60 avatar"},
+		{"SELECT count(*)::text FROM pg_indexes WHERE indexname LIKE '%trgm%'", "0"},
+	} {
+		var got string
+		if err := pool.QueryRow(ctx, c.query).Scan(&got); err != nil || got != c.want {
+			t.Errorf("%s: %q, want %q (%v)", c.query, got, c.want, err)
+		}
+	}
+}
+
 func freshDatabase(ctx context.Context, t *testing.T, dsn string) string {
 	t.Helper()
 	admin, err := pgx.Connect(ctx, dsn)
