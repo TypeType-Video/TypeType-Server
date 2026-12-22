@@ -30,6 +30,10 @@ var (
 	mediaExpiryRe = regexp.MustCompile(`(?i)(?:^|[?&#=])(?:deadline|Expires|exp)=(\d+)`)
 )
 
+// mediaMaxLife is how long a handle may outlive its page load: a long video or a pause goes on with the addresses
+// it started with, for as long as the provider still honours them.
+const mediaMaxLife = 6 * time.Hour
+
 func mediaTTL(raw string) time.Duration {
 	dec, err := url.QueryUnescape(raw)
 	if err != nil {
@@ -42,13 +46,13 @@ func mediaTTL(raw string) time.Duration {
 		}
 	}
 	if min < 0 {
-		return 30 * time.Minute
+		return mediaMaxLife
 	}
 	ttl := time.Duration(min-time.Now().Unix()-30) * time.Second
 	if ttl <= 0 {
 		return 0
 	}
-	return max(time.Second, min64(ttl, time.Hour))
+	return max(time.Second, min64(ttl, mediaMaxLife))
 }
 
 func min64(a, b time.Duration) time.Duration {
