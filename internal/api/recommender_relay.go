@@ -46,14 +46,17 @@ func newRecRelay(s *Server) *recRelay {
 		feedback.NotForMeURLs, s.recDislikes, catalog.DataUsedBy)
 	sources := recommender.NewSources(recommender.Loaders{
 		Search: func(ctx context.Context, q string) []youtube.VideoItem {
-			page, fail := s.cachedYoutubeSearch(ctx, q, defaultYoutubeSelection(), "")
+			page, fail := s.cachedSearch(ctx, 0, q, defaultYoutubeSelection(), "")
 			if fail != nil {
 				return nil
 			}
 			return page.Items
 		},
 		ChannelVideos: func(ctx context.Context, channelURL, sort string) []youtube.VideoItem {
-			ch, fail := s.cachedYoutubeChannel(ctx, channelURL, "", sort)
+			if bilibiliSpace(channelURL) || niconicoSpace(channelURL) {
+				return nil
+			}
+			ch, fail := s.cachedChannel(ctx, channelURL, "", sort)
 			if fail != nil || ch == nil {
 				return nil
 			}

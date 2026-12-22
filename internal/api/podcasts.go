@@ -53,7 +53,7 @@ func (s *Server) podcastRoutes(rt *Router) {
 			plain(w, r, http.StatusBadRequest, "Missing 'url' parameter")
 			return
 		}
-		p, err := s.YT.Playlist(r.Context(), raw, r.URL.Query().Get("nextpage"))
+		p, err := s.publicPlaylist(r.Context(), raw, r.URL.Query().Get("nextpage"))
 		if err != nil {
 			s.playlistError(w, r, err)
 			return

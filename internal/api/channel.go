@@ -80,28 +80,16 @@ func (s *Server) channelPage(w http.ResponseWriter, r *http.Request, raw, page, 
 			s.writeChannel(w, r, user, ch, raw, sort)
 			return
 		}
-		if strings.Contains(strings.ToLower(raw), "space.bilibili.com/") {
-			ch, ok := s.bilibiliChannel(r.Context(), w, r, raw, page, sort)
-			if !ok {
-				return
+		if bilibiliSpace(raw) || niconicoSpace(raw) {
+			// Any other order is the one of the newest videos.
+			if sort != "popular" {
+				sort = "latest"
 			}
-			s.writeChannel(w, r, user, ch, raw, sort)
-			return
-		}
-		if l := strings.ToLower(raw); strings.Contains(l, "nicovideo.jp/") {
-			ch, ok := s.niconicoChannel(r.Context(), w, r, raw, page)
-			if !ok {
-				return
-			}
-			s.writeChannel(w, r, user, ch, raw, sort)
-			return
-		}
-		sort, ok = youtubeChannelSort(raw, sort)
-		if !ok {
+		} else if sort, ok = youtubeChannelSort(raw, sort); !ok {
 			plain(w, r, http.StatusBadRequest, "Invalid 'sort' parameter")
 			return
 		}
-		ch, f := s.cachedYoutubeChannel(r.Context(), raw, page, sort)
+		ch, f := s.cachedChannel(r.Context(), raw, page, sort)
 		switch {
 		case f != nil && f.bad:
 			plain(w, r, f.Status, f.Message)
@@ -165,6 +153,24 @@ func youtubeChannelSort(raw, sort string) (string, bool) {
 	return sort, true
 }
 
+func bilibiliSpace(raw string) bool {
+	return strings.Contains(strings.ToLower(raw), "space.bilibili.com/")
+}
+
+func niconicoSpace(raw string) bool { return strings.Contains(strings.ToLower(raw), "nicovideo.jp/") }
+
+func (s *Server) loadChannel(ctx context.Context, raw, page, sort string) (*youtube.Channel, *extractFail, error) {
+	switch {
+	case bilibiliSpace(raw):
+		ch, err := s.bilibiliChannel(ctx, raw, page, sort)
+		return ch, nil, err
+	case niconicoSpace(raw):
+		ch, err := s.niconicoChannel(ctx, raw, page)
+		return ch, nil, err
+	}
+	return s.youtubeChannel(ctx, raw, page, sort)
+}
+
 // youtubeChannel asks YouTube for a page. A further page carries its order in its token, and the first page of another
 // order takes the channel's header from the latest videos, most often cached already.
 func (s *Server) youtubeChannel(ctx context.Context, raw, page, sort string) (*youtube.Channel, *extractFail, error) {
@@ -172,7 +178,7 @@ func (s *Server) youtubeChannel(ctx context.Context, raw, page, sort string) (*y
 		ch, err := s.YT.Channel(ctx, raw, page)
 		return ch, nil, err
 	}
-	header, f := s.cachedYoutubeChannel(ctx, raw, "", "latest")
+	header, f := s.cachedChannel(ctx, raw, "", "latest")
 	if f != nil {
 		return nil, f, nil
 	}
@@ -185,9 +191,9 @@ func optionalChannelTab(raw string) bool {
 	return strings.Contains(l, "/shorts") || strings.Contains(l, "/streams") || strings.Contains(l, "/livestreams") || channelSearch(raw)
 }
 
-// cachedYoutubeChannel is CachedChannelService: a channel page without a name, or a video tab without videos, is
+// cachedChannel is CachedChannelService: a channel page without a name, or a video tab without videos, is
 // suspect; the first page keeps its last good answer for a day.
-func (s *Server) cachedYoutubeChannel(ctx context.Context, raw, page, sort string) (*youtube.Channel, *extractFail) {
+func (s *Server) cachedChannel(ctx context.Context, raw, page, sort string) (*youtube.Channel, *extractFail) {
 	ttl := channelTTL(raw, page, sort)
 	area := cacheArea[*youtube.Channel]{name: "channel", keepLastGood: page == "", admit: func(ch *youtube.Channel) admission {
 		switch {
@@ -199,7 +205,7 @@ func (s *Server) cachedYoutubeChannel(ctx context.Context, raw, page, sort strin
 		return valid(ttl)
 	}}
 	return publicCached(s, ctx, area, publicCacheKey("channel", raw, page, sort), func(ctx context.Context) (*youtube.Channel, *extractFail) {
-		ch, f, err := s.youtubeChannel(ctx, raw, page, sort)
+		ch, f, err := s.loadChannel(ctx, raw, page, sort)
 		switch {
 		case f != nil:
 			return nil, f

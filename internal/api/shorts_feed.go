@@ -123,7 +123,7 @@ func (s *Server) channelShorts(ctx context.Context, channel string) ([]youtube.V
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ch, fail := s.cachedYoutubeChannel(ctx, shortsTab(channel), "", "")
+	ch, fail := s.cachedChannel(ctx, shortsTab(channel), "", "")
 	if fail != nil || ch == nil {
 		return nil, fail != nil && fail.bad
 	}

@@ -57,35 +57,13 @@ func (s *Server) searchRoutes(rt *Router) {
 			return
 		}
 		next := r.URL.Query().Get("nextpage")
-		var page youtube.SearchPage
-		var err error
-		switch svc {
-		case 0:
-			var f *extractFail
-			if page, f = s.cachedYoutubeSearch(r.Context(), q, sel, next); f != nil {
-				if f.bad {
-					plain(w, r, f.Status, f.Message)
-				} else {
-					httpx.Error(w, r, f.Status, f.Message, f.Code)
-				}
-				return
+		page, f := s.cachedSearch(r.Context(), svc, q, sel, next)
+		if f != nil {
+			if f.bad {
+				plain(w, r, f.Status, f.Message)
+			} else {
+				httpx.Error(w, r, f.Status, f.Message, f.Code)
 			}
-		case 5:
-			if page, ok = s.bilibiliSearch(r.Context(), w, r, q, sel, next); !ok {
-				return
-			}
-		case 6:
-			if page, ok = s.niconicoSearch(r.Context(), w, r, q, sel, next); !ok {
-				return
-			}
-		}
-		if errors.Is(err, youtube.ErrBadPage) {
-			plain(w, r, http.StatusBadRequest, "Invalid page")
-			return
-		}
-		if err != nil {
-			s.Log.Warn("search", "err", err)
-			httpx.Error(w, r, http.StatusUnprocessableEntity, "Search failed", "error")
 			return
 		}
 		s.filterSearchPage(r, user, &page)
@@ -149,39 +127,61 @@ func (s *Server) searchRoutes(rt *Router) {
 	}))
 }
 
-// cachedYoutubeSearch is CachedSearchService for YouTube: ten minutes for a first page, five for the next ones, an
-// empty first page kept 30 s at most.
-func (s *Server) cachedYoutubeSearch(ctx context.Context, q string, sel searchSelection, next string) (youtube.SearchPage, *extractFail) {
-	var sorts []string
-	for _, it := range sel.sorts {
-		sorts = append(sorts, it.name)
-	}
-	slices.Sort(sorts)
+// cachedSearch is CachedSearchService: ten minutes for a first page, five for the next ones, one for a list of lives,
+// an empty first page kept 30 s at most.
+func (s *Server) cachedSearch(ctx context.Context, svc int, q string, sel searchSelection, next string) (youtube.SearchPage, *extractFail) {
 	ttl := int64(600)
-	if next != "" {
+	switch {
+	case svc != 0 && sel.content.name == "lives":
+		ttl = 60
+	case next != "":
 		ttl = 300
 	}
 	area := cacheArea[youtube.SearchPage]{name: "search", admit: func(p youtube.SearchPage) admission {
 		return firstPageAdmission(next, len(p.Items) == 0 && len(p.Playlists) == 0 && len(p.Channels) == 0, ttl)
 	}}
-	key := publicCacheKey("search-v4", append([]string{"0", q, next, sel.content.name}, sorts...)...)
-	return publicCached(s, ctx, area, key, func(ctx context.Context) (youtube.SearchPage, *extractFail) {
-		var page youtube.SearchPage
-		var err error
-		if sel.content.field == ytMusic || strings.HasPrefix(next, "ytm1.") {
-			page, err = s.YT.MusicSearch(ctx, q, sel.content.name, sel.content.music, next)
-		} else {
-			page, err = s.YT.Search(ctx, q, youtubeSP(sel.content, sel.sorts), next)
-		}
+	return publicCached(s, ctx, area, searchKey(svc, q, sel, next), func(ctx context.Context) (youtube.SearchPage, *extractFail) {
+		page, err := s.search(ctx, svc, q, sel, next)
 		switch {
 		case errors.Is(err, youtube.ErrBadPage):
 			return page, &extractFail{Status: http.StatusBadRequest, Message: "Invalid page", bad: true}
 		case err != nil:
-			s.Log.Warn("search", "err", err)
+			s.Log.Warn("search", "service", svc, "err", err)
 			return page, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Search failed", Code: "error"}
 		}
 		return page, nil
 	})
+}
+
+func searchKey(svc int, q string, sel searchSelection, next string) string {
+	parts := []string{strconv.Itoa(svc), q, next, sel.content.name}
+	switch svc {
+	case 0:
+		var sorts []string
+		for _, it := range sel.sorts {
+			sorts = append(sorts, it.name)
+		}
+		slices.Sort(sorts)
+		parts = append(parts, sorts...)
+	case 5:
+		// Without a content filter, the first page also carries the best channel.
+		parts = append(parts, sel.extra(), strconv.FormatBool(sel.contentGiven))
+	case 6:
+		parts = append(parts, sel.niconicoQuery())
+	}
+	return publicCacheKey("search-v4", parts...)
+}
+
+func (s *Server) search(ctx context.Context, svc int, q string, sel searchSelection, next string) (youtube.SearchPage, error) {
+	switch {
+	case svc == 5:
+		return s.bilibiliSearch(ctx, q, sel, next)
+	case svc == 6:
+		return s.niconicoSearch(ctx, q, sel, next)
+	case sel.content.field == ytMusic || strings.HasPrefix(next, "ytm1."):
+		return s.YT.MusicSearch(ctx, q, sel.content.name, sel.content.music, next)
+	}
+	return s.YT.Search(ctx, q, youtubeSP(sel.content, sel.sorts), next)
 }
 
 // cachedSuggestions is CachedSuggestionService: half an hour for YouTube, a quarter of an hour for Bilibili and

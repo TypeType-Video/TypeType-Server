@@ -5,12 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"typetype.dev/server/internal/httpx"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -72,15 +70,14 @@ func biliSearchChannel(o map[string]any) youtube.ChannelResult {
 
 // bilibiliSearch runs one page; sel is the resolved filter selection, aggregate adds the best channel to a first
 // page asked without a content filter, like BilibiliAggregatedSearchService.
-func (s *Server) bilibiliSearch(ctx context.Context, w http.ResponseWriter, r *http.Request, q string, sel searchSelection, next string) (youtube.SearchPage, bool) {
+func (s *Server) bilibiliSearch(ctx context.Context, q string, sel searchSelection, next string) (youtube.SearchPage, error) {
 	out := youtube.SearchPage{Items: []youtube.VideoItem{}, Playlists: []youtube.PlaylistResult{}, Channels: []youtube.ChannelResult{}}
 	pg := biliPage{Q: q, Type: strings.TrimPrefix(sel.content.query, "search_type="), Page: 1, Extra: sel.extra()}
 	aggregate := next == "" && !sel.contentGiven
 	if next != "" {
 		b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(next, "bili1."))
 		if !strings.HasPrefix(next, "bili1.") || err != nil || json.Unmarshal(b, &pg) != nil || pg.Page < 2 {
-			plain(w, r, http.StatusBadRequest, "Invalid page")
-			return out, false
+			return out, youtube.ErrBadPage
 		}
 	}
 	chc := make(chan []map[string]any, 1)
@@ -94,8 +91,7 @@ func (s *Server) bilibiliSearch(ctx context.Context, w http.ResponseWriter, r *h
 	}
 	res, err := s.bili.Search(ctx, pg.Q, pg.Type, pg.Extra, pg.Page)
 	if err != nil {
-		httpx.Error(w, r, http.StatusUnprocessableEntity, "Search failed", "error")
-		return out, false
+		return out, err
 	}
 	for _, o := range res {
 		switch t, _ := o["type"].(string); t {
@@ -120,7 +116,7 @@ func (s *Server) bilibiliSearch(ctx context.Context, w http.ResponseWriter, r *h
 			break
 		}
 	}
-	return out, true
+	return out, nil
 }
 
 var shanghai = time.FixedZone("UTC+8", 8*3600)

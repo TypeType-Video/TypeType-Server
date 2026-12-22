@@ -31,7 +31,7 @@ func TestABilibiliSeriesIsAPublicPlaylist(t *testing.T) {
 		"/x/series/archives?mid": `{"code":0,"data":{"archives":[{"bvid":"BV1JEfCBKE1g","title":"One","pic":"http://i0.example/a.jpg","duration":60,"pubdate":1771923600,"stat":{"view":7}}]}}`,
 		"/x/web-interface/card":  `{"code":0,"data":{"card":{"name":"Lao","face":"http://i0.example/f.jpg"}}}`,
 	}})}
-	p, err := s.publicPlaylist(t.Context(), "https://space.bilibili.com/546195/lists/4684427?type=series", "")
+	p, err := s.loadPlaylist(t.Context(), "https://space.bilibili.com/546195/lists/4684427?type=series", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,10 +45,10 @@ func TestABilibiliSeriesIsAPublicPlaylist(t *testing.T) {
 	if p.NextPage == nil || *p.NextPage != "list1.2" {
 		t.Fatalf("31 videos need a second page: %v", p.NextPage)
 	}
-	if p, err = s.publicPlaylist(t.Context(), p.Playlist.URL, *p.NextPage); err != nil || p.NextPage != nil {
+	if p, err = s.loadPlaylist(t.Context(), p.Playlist.URL, *p.NextPage); err != nil || p.NextPage != nil {
 		t.Fatalf("second page: %v %v", p.NextPage, err)
 	}
-	if _, err := s.publicPlaylist(t.Context(), p.Playlist.URL, "other"); !errors.Is(err, youtube.ErrBadPage) {
+	if _, err := s.loadPlaylist(t.Context(), p.Playlist.URL, "other"); !errors.Is(err, youtube.ErrBadPage) {
 		t.Fatalf("unknown page token: %v", err)
 	}
 }

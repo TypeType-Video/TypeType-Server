@@ -151,7 +151,7 @@ func (p *recPools) latestOf(ctx context.Context, channels []string, svc int, sho
 				tab = shortsTab(c)
 			}
 			found[i].Seed = recommend.Seed{URL: c, Weight: 1, Source: recommend.Theme}
-			ch, fail := p.s.cachedYoutubeChannel(ctx, tab, "", "")
+			ch, fail := p.s.cachedChannel(ctx, tab, "", "")
 			if fail != nil || ch == nil {
 				return
 			}

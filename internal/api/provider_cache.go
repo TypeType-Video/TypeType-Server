@@ -20,7 +20,11 @@ const (
 )
 
 func fromProvider[T any](s *Server, ctx context.Context, key string, ttl time.Duration, load func(context.Context) (T, error)) (T, error) {
-	area := cacheArea[T]{name: "provider", noBackoff: true, admit: func(T) admission { return admission{kind: admitValid, ttl: ttl} }}
+	return fromProviderIf(s, ctx, key, func(T) admission { return admission{kind: admitValid, ttl: ttl} }, load)
+}
+
+func fromProviderIf[T any](s *Server, ctx context.Context, key string, admit func(T) admission, load func(context.Context) (T, error)) (T, error) {
+	area := cacheArea[T]{name: "provider", noBackoff: true, admit: admit}
 	v, f := publicCached(s, ctx, area, key, func(ctx context.Context) (T, *extractFail) {
 		ctx, cancel := context.WithTimeout(ctx, providerWait)
 		defer cancel()

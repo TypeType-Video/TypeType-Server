@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"time"
 
-	"typetype.dev/server/internal/httpx"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -43,15 +41,14 @@ func niconicoSearchItem(o map[string]any) youtube.VideoItem {
 	return it
 }
 
-func (s *Server) niconicoSearch(ctx context.Context, w http.ResponseWriter, r *http.Request, q string, sel searchSelection, next string) (youtube.SearchPage, bool) {
+func (s *Server) niconicoSearch(ctx context.Context, q string, sel searchSelection, next string) (youtube.SearchPage, error) {
 	out := youtube.SearchPage{Items: []youtube.VideoItem{}, Playlists: []youtube.PlaylistResult{}, Channels: []youtube.ChannelResult{}}
 	pg := biliPage{Q: q, Type: "video", Page: 1, Extra: sel.niconicoQuery()}
 	switch {
 	case next != "":
 		b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(next, "nico1."))
 		if !strings.HasPrefix(next, "nico1.") || err != nil || json.Unmarshal(b, &pg) != nil || pg.Page < 2 {
-			plain(w, r, http.StatusBadRequest, "Invalid page")
-			return out, false
+			return out, youtube.ErrBadPage
 		}
 	case sel.content.name == "lives" || sel.content.name == "playlists":
 		pg.Type = sel.content.name
@@ -68,8 +65,7 @@ func (s *Server) niconicoSearch(ctx context.Context, w http.ResponseWriter, r *h
 	case "lives":
 		programs, more, err := s.nico.LiveSearch(ctx, pg.Q, pg.Page)
 		if err != nil {
-			httpx.Error(w, r, http.StatusUnprocessableEntity, "Search failed", "error")
-			return out, false
+			return out, err
 		}
 		for _, o := range programs {
 			out.Items = append(out.Items, niconicoLiveItem(o))
@@ -77,12 +73,11 @@ func (s *Server) niconicoSearch(ctx context.Context, w http.ResponseWriter, r *h
 		if more {
 			out.NextPage = nextPage()
 		}
-		return out, true
+		return out, nil
 	case "playlists":
 		lists, err := s.nico.ListSearch(ctx, pg.Q, pg.Extra, pg.Page)
 		if err != nil {
-			httpx.Error(w, r, http.StatusUnprocessableEntity, "Search failed", "error")
-			return out, false
+			return out, err
 		}
 		for _, o := range lists {
 			out.Playlists = append(out.Playlists, niconicoListItem(o))
@@ -90,12 +85,11 @@ func (s *Server) niconicoSearch(ctx context.Context, w http.ResponseWriter, r *h
 		if len(lists) > 0 {
 			out.NextPage = nextPage()
 		}
-		return out, true
+		return out, nil
 	}
 	items, err := s.nico.Search(ctx, pg.Q, pg.Extra, pg.Page)
 	if err != nil {
-		httpx.Error(w, r, http.StatusUnprocessableEntity, "Search failed", "error")
-		return out, false
+		return out, err
 	}
 	for _, o := range items {
 		out.Items = append(out.Items, niconicoSearchItem(o))
@@ -103,7 +97,7 @@ func (s *Server) niconicoSearch(ctx context.Context, w http.ResponseWriter, r *h
 	if len(items) > 0 {
 		out.NextPage = nextPage()
 	}
-	return out, true
+	return out, nil
 }
 
 // niconicoLiveItem is NiconicoLiveSearchInfoItemExtractor: a programme on air, from its supplier (a user) or else its
