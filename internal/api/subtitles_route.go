@@ -28,7 +28,7 @@ func (st *subtitles) resolve(ctx context.Context, sel subtitleSel) (tracks []str
 	if err == nil && w != nil {
 		own, live = w.Subtitles, w.Live || w.LiveContent
 	}
-	if _, signedIn := requiresSession.Load(sel.videoID); signedIn && len(inv) == 0 && len(own) == 0 && st.s.hasYoutubeSession(ctx, sel.viewer) {
+	if _, signedIn := requiresSession.Get(sel.videoID); signedIn && len(inv) == 0 && len(own) == 0 && st.s.hasYoutubeSession(ctx, sel.viewer) {
 		if _, player, err := st.s.signedInSabr(ctx, sel.viewer, sel.videoID); err == nil {
 			own = youtube.ParsePlayer(sel.videoID, player).Subtitles
 		}

@@ -91,7 +91,7 @@ func TestAVideoSeenInAListSendsBothRequestsAtOnce(t *testing.T) {
 func TestAReplacedVideoIsAskedAgainWithItsNewID(t *testing.T) {
 	p := &provider{cid: "42"}
 	c := NewClient(&http.Client{Transport: p})
-	c.cids.put("BV17x411w7KC", 279786)
+	c.rememberCID("BV17x411w7KC", 279786)
 	v, err := c.Video(context.Background(), "https://www.bilibili.com/video/BV17x411w7KC?p=1")
 	if err != nil || v.VideoOnly[0].URL != "https://v/42.m4s" {
 		t.Fatalf("%+v, %v", v, err)
@@ -108,22 +108,12 @@ func TestAReplacedVideoIsAskedAgainWithItsNewID(t *testing.T) {
 func TestAnotherPartUsesItsOwnID(t *testing.T) {
 	p := &provider{cid: "279786"}
 	c := NewClient(&http.Client{Transport: p})
-	c.cids.put("BV17x411w7KC", 279786)
+	c.rememberCID("BV17x411w7KC", 279786)
 	v, err := c.Video(context.Background(), "https://www.bilibili.com/video/BV17x411w7KC?p=2")
 	if err != nil || v.VideoOnly[0].URL != "https://v/5.m4s" || p.count("playurl") != 1 {
 		t.Fatalf("%+v, %v, %d stream requests", v, err, p.count("playurl"))
 	}
 	if _, err := c.Video(context.Background(), "https://www.bilibili.com/video/BV17x411w7KC?p=3"); err == nil {
 		t.Fatal("a part that does not exist was opened")
-	}
-}
-
-func TestTheOldestIDsAreForgotten(t *testing.T) {
-	var m cidMemory
-	for i := range int64(3 * cidsPerGeneration) {
-		m.put(AV2BV(i+1), i+1)
-	}
-	if len(m.recent)+len(m.old) > 2*cidsPerGeneration || m.get(AV2BV(1)) != 0 || m.get(AV2BV(3*cidsPerGeneration)) == 0 {
-		t.Fatalf("%d ids kept", len(m.recent)+len(m.old))
 	}
 }

@@ -5,8 +5,9 @@ import (
 	"errors"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
+
+	"typetype.dev/server/internal/recent"
 )
 
 type Channel struct {
@@ -38,7 +39,7 @@ var tabParams = map[string]string{
 var ErrNotChannel = errors.New("not a YouTube channel URL")
 
 // resolved remembers handle and custom URLs already turned into channel ids.
-var resolved sync.Map
+var resolved = recent.New[string, string](4096)
 
 // ChannelTarget splits a channel URL into its browse id (resolving handles once) and the tab it points to.
 func (c *Client) ChannelTarget(ctx context.Context, raw string) (string, string, error) {
@@ -62,8 +63,8 @@ func (c *Client) ChannelTarget(ctx context.Context, raw string) (string, string,
 		return segs[1], tab, nil
 	}
 	key := strings.ToLower(strings.Join(segs, "/"))
-	if v, ok := resolved.Load(key); ok {
-		return v.(string), tab, nil
+	if v, ok := resolved.Get(key); ok {
+		return v, tab, nil
 	}
 	res, err := c.Call(ctx, Web, "navigation/resolve_url", map[string]any{"url": "https://www.youtube.com/" + strings.Join(segs, "/")})
 	if err != nil {
@@ -73,7 +74,7 @@ func (c *Client) ChannelTarget(ctx context.Context, raw string) (string, string,
 	if !strings.HasPrefix(id, "UC") {
 		return "", "", ErrNotChannel
 	}
-	resolved.Store(key, id)
+	resolved.Put(key, id)
 	return id, tab, nil
 }
 

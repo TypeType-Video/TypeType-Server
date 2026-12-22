@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"typetype.dev/server/internal/recent"
 )
 
 const (
@@ -64,14 +66,22 @@ type Client struct {
 	cookieExpires int64
 	mixin         string
 	mixinDay      string
-	cids          cidMemory
+	// cids holds the content id of the videos the lists showed. The stream request needs it, and the page request that
+	// gives it takes as long as the stream request itself: knowing it sends both at once.
+	cids *recent.Memory[string, int64]
 }
 
 func NewClient(h *http.Client) *Client {
 	if h == nil {
 		h = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &Client{http: h, dev: forgeDevice()}
+	return &Client{http: h, dev: forgeDevice(), cids: recent.New[string, int64](4096)}
+}
+
+func (c *Client) rememberCID(bv string, cid int64) {
+	if bv != "" && cid > 0 {
+		c.cids.Put(bv, cid)
+	}
 }
 
 func (c *Client) UserAgent() string { return c.dev.ua }

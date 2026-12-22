@@ -252,7 +252,7 @@ func (c *Client) Video(ctx context.Context, rawURL string) (*Video, error) {
 		err  error
 	}
 	var ahead chan played
-	if cid := c.cids.get(bv); cid > 0 && p == 1 {
+	if cid, ok := c.cids.Get(bv); ok && p == 1 {
 		ahead = make(chan played, 1)
 		go func() {
 			play, err := c.playURL(ctx, bv, cid, rawURL)
@@ -288,7 +288,7 @@ func (c *Client) Video(ctx context.Context, rawURL string) (*Video, error) {
 		v.CID = num(d["cid"])
 	}
 	if p == 1 {
-		c.cids.put(bv, v.CID)
+		c.rememberCID(bv, v.CID)
 	}
 	var answer played
 	if ahead != nil {
@@ -365,7 +365,7 @@ func (c *Client) Related(ctx context.Context, bv string) ([]map[string]any, erro
 	var out []map[string]any
 	for _, x := range arr(res, "data") {
 		if o, ok := x.(map[string]any); ok {
-			c.cids.put(str(o, "bvid"), num(o["cid"]))
+			c.rememberCID(str(o, "bvid"), num(o["cid"]))
 			out = append(out, o)
 		}
 	}
@@ -381,7 +381,7 @@ func (c *Client) Trending(ctx context.Context) ([]map[string]any, error) {
 	var out []map[string]any
 	for _, x := range arr(obj(res, "data"), "item") {
 		if o, ok := x.(map[string]any); ok {
-			c.cids.put(str(o, "bvid"), num(o["cid"]))
+			c.rememberCID(str(o, "bvid"), num(o["cid"]))
 			out = append(out, o)
 		}
 	}

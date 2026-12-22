@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"typetype.dev/server/internal/httpx"
+	"typetype.dev/server/internal/recent"
 	"typetype.dev/server/internal/sabr"
 	"typetype.dev/server/internal/youtube"
 )
@@ -51,7 +52,7 @@ func (s *Server) youtubeNeedsReconnect(ctx context.Context, user string) {
 type accountPlayback struct {
 	mu       sync.Mutex
 	visitors map[string]visitorAt
-	infos    map[string]accountInfo
+	infos    *recent.Memory[string, accountInfo]
 	flights  singleflight.Group
 }
 
@@ -65,10 +66,10 @@ type accountInfo struct {
 	player map[string]any
 }
 
-var accountPlaybacks = &accountPlayback{visitors: map[string]visitorAt{}, infos: map[string]accountInfo{}}
+var accountPlaybacks = &accountPlayback{visitors: map[string]visitorAt{}, infos: recent.New[string, accountInfo](32)}
 
 // requiresSession remembers videos YouTube only plays to a signed-in viewer, as the public stream answer showed.
-var requiresSession sync.Map
+var requiresSession = recent.New[string, bool](4096)
 
 // hasYoutubeSession tells whether the viewer has a connected YouTube session of either kind.
 func (s *Server) hasYoutubeSession(ctx context.Context, user string) bool {
@@ -85,12 +86,9 @@ func (s *Server) hasYoutubeSession(ctx context.Context, user string) bool {
 func (s *Server) signedInSabr(ctx context.Context, user, videoID string) (*sabr.Info, map[string]any, error) {
 	a := accountPlaybacks
 	key := user + "\x00" + videoID
-	a.mu.Lock()
-	if c, ok := a.infos[key]; ok && time.Until(c.info.Expires) > 10*time.Minute {
-		a.mu.Unlock()
+	if c, ok := a.infos.Get(key); ok && time.Until(c.info.Expires) > 10*time.Minute {
 		return c.info, c.player, nil
 	}
-	a.mu.Unlock()
 	v, err, _ := a.flights.Do(key, func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
@@ -108,9 +106,7 @@ func (s *Server) signedInSabr(ctx context.Context, user, videoID string) (*sabr.
 			return nil, err
 		}
 		c := accountInfo{info, player}
-		a.mu.Lock()
-		a.infos[key] = c
-		a.mu.Unlock()
+		a.infos.Put(key, c)
 		return c, nil
 	})
 	if err != nil {
@@ -227,11 +223,11 @@ func needsSignedIn(id string, err error) bool {
 	if err == nil {
 		return false
 	}
-	if _, ok := requiresSession.Load(id); ok {
+	if _, ok := requiresSession.Get(id); ok {
 		return true
 	}
 	if strings.Contains(err.Error(), "LOGIN_REQUIRED") {
-		requiresSession.Store(id, true)
+		requiresSession.Put(id, true)
 		return true
 	}
 	return false

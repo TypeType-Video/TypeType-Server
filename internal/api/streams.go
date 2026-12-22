@@ -376,7 +376,7 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		described := internalLookup(r.Context()) && resp.Title != ""
 		if !described && len(resp.VideoOnlyStreams) == 0 && len(resp.AudioStreams) == 0 && len(resp.VideoStreams) == 0 && resp.HlsURL == "" {
 			if rs := resp.restriction; rs != nil && (rs.Code == "age_restricted" || rs.Code == "members_only") {
-				requiresSession.Store(id, true)
+				requiresSession.Put(id, true)
 				if s.hasYoutubeSession(r.Context(), user) {
 					s.writeAccountStream(w, r, user, id, raw, &resp)
 					return
