@@ -136,20 +136,12 @@ func (s *Server) searchRoutes(rt *Router) {
 		if !ok {
 			return
 		}
-		var out []youtube.VideoItem
-		var err error
-		switch svc {
-		case 5:
-			out, err = s.bilibiliTrending(r.Context())
-		case 6:
-			out, err = s.niconicoTrending(r.Context())
-		case 0:
-			out, err = s.YT.Trending(r.Context())
-		default:
+		if svc != 0 && svc != 5 && svc != 6 {
 			notWritten(w, r)
 			return
 		}
-		if err != nil {
+		out, fail := s.trending(r.Context(), svc)
+		if fail != nil {
 			httpx.Error(w, r, http.StatusUnprocessableEntity, "Trending failed", "error")
 			return
 		}

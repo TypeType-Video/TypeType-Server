@@ -5,43 +5,80 @@ import (
 	"time"
 
 	"typetype.dev/server/internal/recommend"
+	"typetype.dev/server/internal/youtube"
 )
 
-// buildShorts is HomeRecommendationShortsCandidateService: subscription Shorts first, then Shorts related to them and
-// to favorites. Kotlin's last resort of fake "saved short" cards built from watch-later URLs is left out.
-func (p *recPools) buildShorts(ctx context.Context, pr *recommend.Profile, sig *signals, user string, svc int, intent recommend.Intent, full bool) recommend.Pool {
-	empty := recommend.Pool{Subscriptions: []recommend.Video{}, Discovery: []recommend.Video{}, SourceByURL: map[string]recommend.Source{}}
-	if !full {
-		cached, _ := p.s.cachedShorts(ctx, user)
-		return recommend.BuildShortsPool(pr, tag(cached[:min(60, len(cached))], recommend.Subscription, svc), nil, intent, time.Now())
-	}
+// fewShorts is under what popular Shorts complete the list.
+const fewShorts = 100
+
+// buildShorts puts the Shorts of the followed channels first, then those YouTube shows beside the videos the home page
+// starts from.
+func (p *recPools) buildShorts(ctx context.Context, pr *recommend.Profile, sig *signals, user string, svc int, intent recommend.Intent, full bool) (recommend.Pool, time.Duration) {
 	if svc != 0 {
-		return empty
+		return recommend.Pool{Subscriptions: []recommend.Video{}, Discovery: []recommend.Video{}, SourceByURL: map[string]recommend.Source{}}, poolTTL
 	}
-	feed, _ := p.s.shortsFeed(ctx, user)
-	if len(feed) == 0 {
-		for _, v := range p.subscriptionVideos(user, 90, false) {
-			if recommend.IsShort(v) {
-				feed = append(feed, v)
+	asks, followed := 0, 60
+	var feed []youtube.VideoItem
+	if full {
+		asks, followed = asksPerHome, 90
+		feed, _ = p.s.shortsFeed(ctx, user)
+	} else {
+		feed, _ = p.s.cachedShorts(ctx, user)
+	}
+	var shorts []youtube.VideoItem
+	for _, v := range append(feed[:len(feed):len(feed)], p.subscriptionVideos(user, 90, false)...) {
+		if recommend.IsShort(v) && len(shorts) < followed {
+			v.IsShortFormContent = true
+			shorts = append(shorts, v)
+		}
+	}
+	recent := p.subscriptionVideos(user, 240, false)
+	seeds := recommend.Seeds(sig.starts, sig.favorites, recent, seedsPerHome, homeTurn(time.Now()))
+	beside, near := p.s.neighboursOf(ctx, seeds, asks)
+	if full {
+		near = append(p.latestOf(ctx, recommend.WatchedChannels(sig.starts, pr.Subscriptions, watchedChannelsMax), svc, true), near...)
+	}
+	names := map[string]string{}
+	for _, n := range append(near, beside...) {
+		for _, v := range n.Videos {
+			if v.UploaderName != "" {
+				names[v.UploaderURL] = v.UploaderName
 			}
 		}
 	}
-	var subs []recommend.Tagged
-	for _, v := range feed {
-		if recommend.IsShort(v) && len(subs) < 90 {
-			v.IsShortFormContent = true
-			subs = append(subs, recommend.Tagged{Video: v, Source: recommend.Subscription})
+	subs := recommend.DedupeShorts(tag(shorts, recommend.Subscription, 0), pr.Subscriptions)
+	choose := func(popular []youtube.VideoItem) []recommend.Tagged {
+		lists := [][]youtube.VideoItem{shorts, popular}
+		for _, n := range near {
+			lists = append(lists, n.Videos)
+		}
+		p.markWatched(ctx, pr, user, lists...)
+		return recommend.DedupeShorts(namedFirst(recommend.DiscoverShorts(pr, sig.history, near, popular, discoveryPerHome, time.Now()), names), pr.Subscriptions)
+	}
+	disc := choose(nil)
+	if len(subs)+len(disc) < fewShorts {
+		disc = choose(p.s.popularShorts(ctx))
+	}
+	ttl := poolTTL
+	if len(subs)+len(disc) < fewShorts {
+		ttl = poorPoolTTL
+	}
+	return recommend.BuildPool(pr, subs, disc, intent, time.Now()), ttl
+}
+
+// namedFirst completes the channel names it can: YouTube shows Shorts beside a video without theirs, and a card with a
+// name comes before one without.
+func namedFirst(list []recommend.Tagged, names map[string]string) []recommend.Tagged {
+	var named, unnamed []recommend.Tagged
+	for _, t := range list {
+		if t.Video.UploaderName == "" {
+			t.Video.UploaderName = names[t.Video.UploaderURL]
+		}
+		if t.Video.UploaderName == "" {
+			unnamed = append(unnamed, t)
+		} else {
+			named = append(named, t)
 		}
 	}
-	seeds := make([]string, len(subs))
-	for i, t := range subs {
-		seeds[i] = t.Video.URL
-	}
-	rel := recommend.MarkShorts(p.related(ctx, seeds, 8, recommend.Theme))
-	rel = append(rel, recommend.MarkShorts(p.related(ctx, sig.favorites, 6, recommend.Exploration))...)
-	disc := recommend.AssembleDiscovery(pr, rel, 180)
-	subs = recommend.DedupeShorts(subs, sig.history, sig.subscriptions)
-	disc = recommend.DedupeShorts(disc, sig.history, sig.subscriptions)
-	disc = recommend.ShortsFallback(subs, disc[:min(160, len(disc))])
-	return recommend.BuildShortsPool(pr, subs, disc, intent, time.Now())
+	return append(named, unnamed...)
 }

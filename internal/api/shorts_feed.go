@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"slices"
 	"sort"
@@ -70,26 +69,9 @@ func (s *Server) shortsFeed(ctx context.Context, user string) ([]youtube.VideoIt
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			fetch := func(u string) ([]youtube.VideoItem, bool) {
-				cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-				defer cancel()
-				ch, err := s.YT.Channel(cctx, u, "")
-				if err != nil {
-					return nil, false
-				}
-				return ch.Videos, true
-			}
-			if recommend.ServiceID(c) == 0 {
-				if vs, ok := fetch(shortsTab(c)); ok && len(vs) > 0 {
-					for j := range vs {
-						vs[j].IsShortFormContent = true
-					}
-					results[i] = vs
-					return
-				}
-			}
-			results[i], _ = fetch(c)
-			failed[i] = results[i] == nil
+			var ok bool
+			results[i], ok = s.channelShorts(ctx, c)
+			failed[i] = !ok
 		})
 	}
 	wg.Wait()
@@ -101,7 +83,7 @@ func (s *Server) shortsFeed(ctx context.Context, user string) ([]youtube.VideoIt
 			if key == "" {
 				key = v.URL
 			}
-			if seen[key] || !v.IsShortFormContent {
+			if seen[key] {
 				continue
 			}
 			seen[key] = true
@@ -128,9 +110,25 @@ func (s *Server) shortsFeed(ctx context.Context, user string) ([]youtube.VideoIt
 	if all == nil {
 		all = []youtube.VideoItem{}
 	}
-	b, _ := json.Marshal(all)
-	s.Cache.Set(ctx, shortsKey(user), string(b), ttl)
+	if raw, err := pack(all); err == nil {
+		s.Cache.Set(ctx, shortsKey(user), raw, ttl)
+	}
 	return all, nil
+}
+
+// channelShorts is a channel's Shorts tab, shared by everyone who follows it; false means YouTube did not answer.
+func (s *Server) channelShorts(ctx context.Context, channel string) ([]youtube.VideoItem, bool) {
+	if !strings.Contains(channel, "youtube.com/") {
+		return nil, true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	ch, fail := s.cachedYoutubeChannel(ctx, shortsTab(channel), "", "")
+	if fail != nil || ch == nil {
+		return nil, fail != nil && fail.bad
+	}
+	// A channel without that tab answers with another one: only the cards of Shorts count.
+	return slices.DeleteFunc(slices.Clone(ch.Videos), func(v youtube.VideoItem) bool { return !recommend.IsShort(v) }), true
 }
 
 func uploadedKey(v youtube.VideoItem) int64 {
@@ -192,8 +190,8 @@ func shortScore(v youtube.VideoItem, sub bool, now int64) float64 {
 	return s
 }
 
-// blendShorts is SubscriptionShortsBlendService: at most 60% subscription Shorts, interleaved with trending Shorts.
-func (s *Server) blendShorts(ctx context.Context, subs []youtube.VideoItem, page, limit int) ([]youtube.VideoItem, *string) {
+// blendShorts mixes at most 60% of Shorts from followed channels with Shorts from others.
+func blendShorts(subs, others []youtube.VideoItem, page, limit int) ([]youtube.VideoItem, *string) {
 	now := time.Now().UnixMilli()
 	subKeys := map[string]bool{}
 	for _, v := range subs {
@@ -201,10 +199,7 @@ func (s *Server) blendShorts(ctx context.Context, subs []youtube.VideoItem, page
 	}
 	var disc []youtube.VideoItem
 	seen := map[string]bool{}
-	for _, v := range s.recs.trending(ctx, 0) {
-		if !v.IsShortFormContent && (v.Duration < 1 || v.Duration > 60) {
-			continue
-		}
+	for _, v := range others {
 		if id := store.VideoID(v.URL); id != "" {
 			v.URL = "https://www.youtube.com/shorts/" + id
 		}
@@ -287,7 +282,12 @@ func (s *Server) shortsFeedRoutes(rt *Router) {
 			videos, next = pageOf(all, page, limit)
 		} else {
 			subs, _ := pageOf(all, page, limit)
-			videos, next = s.blendShorts(r.Context(), subs, page, limit)
+			pool, err := s.recs.resolve(r, user, 0, recommend.IntentAuto, true)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			videos, next = blendShorts(subs, pool.Discovery, page, limit)
 		}
 		hidden, err := s.listFilter(r, user)
 		if err != nil {
