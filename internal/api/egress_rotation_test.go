@@ -108,3 +108,16 @@ func TestRotationWaitsForTheTunnel(t *testing.T) {
 		t.Fatalf("calls %v", g.calls)
 	}
 }
+
+func TestRotationTriesAgainSoonWhenNoExitPassed(t *testing.T) {
+	e, _ := testRotation(t, nil, nil, func(string) bool { return false })
+	e.rotate(context.Background(), "test", "v")
+	if rest := time.Until(e.restUntil); rest <= 0 || rest > refusedRest {
+		t.Fatalf("next try in %v", rest)
+	}
+	e.restUntil, e.accept = time.Time{}, func(context.Context, string) bool { return true }
+	e.rotate(context.Background(), "test", "v")
+	if rest := time.Until(e.restUntil); rest < rotationRest-time.Minute {
+		t.Fatalf("a working exit is kept only %v", rest)
+	}
+}

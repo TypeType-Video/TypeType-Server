@@ -23,7 +23,7 @@ type egressRotation struct {
 	url, key  string
 	servers   []string
 	mu        sync.Mutex
-	rotatedAt time.Time
+	restUntil time.Time
 	refused   map[string]time.Time
 	unknown   map[string]bool
 	current   string
@@ -149,13 +149,17 @@ func (e *egressRotation) move(ctx context.Context, server string) moveResult {
 	return moveUp
 }
 
-// rotationRest spaces the rotations: every viewer shares the exit.
-const rotationRest = 10 * time.Minute
+// rotationRest spaces the rotations: every viewer shares the exit. When no exit passed nobody plays anything, so the
+// next try comes after refusedRest only.
+const (
+	rotationRest = 10 * time.Minute
+	refusedRest  = 90 * time.Second
+)
 
 func (e *egressRotation) ready() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return time.Since(e.rotatedAt) >= rotationRest
+	return !time.Now().Before(e.restUntil)
 }
 
 // restore gives back the exit YouTube accepted before the server stopped; the first rotation tries it first.
@@ -214,10 +218,10 @@ func (e *egressRotation) candidate() string {
 func (e *egressRotation) rotate(ctx context.Context, reason, videoID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if time.Since(e.rotatedAt) < rotationRest {
+	if time.Now().Before(e.restUntil) {
 		return false
 	}
-	e.rotatedAt = time.Now()
+	e.restUntil = time.Now().Add(rotationRest)
 	if e.current != "" {
 		e.refused[e.current] = time.Now()
 	}
@@ -261,5 +265,6 @@ func (e *egressRotation) rotate(ctx context.Context, reason, videoID string) boo
 		e.current = e.accepted
 		e.s.Log.Warn("youtube_egress returned", "server", e.accepted)
 	}
+	e.restUntil = time.Now().Add(refusedRest)
 	return false
 }

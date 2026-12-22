@@ -98,7 +98,7 @@ func TestSlowExitIsLeftAlthoughYouTubeAcceptsIt(t *testing.T) {
 		t.Fatalf("calls %v, want the tunnel restarted once", g.calls)
 	}
 
-	e.rotatedAt, g.calls = time.Time{}, nil
+	e.restUntil, g.calls = time.Time{}, nil
 	slow.Store(false)
 	a.tooSlow()
 	if len(g.calls) != 0 {
