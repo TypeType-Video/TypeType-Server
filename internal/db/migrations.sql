@@ -776,3 +776,5 @@ CREATE TABLE IF NOT EXISTS youtube_ai_labels (
 ALTER TABLE history ADD COLUMN IF NOT EXISTS view_count BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE history ADD COLUMN IF NOT EXISTS published_at BIGINT NOT NULL DEFAULT -1;
 ALTER TABLE history ADD COLUMN IF NOT EXISTS metadata_refreshed_at BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE history SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
+ALTER TABLE progress SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
