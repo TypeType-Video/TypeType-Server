@@ -96,8 +96,12 @@ func TestAReplacedVideoIsAskedAgainWithItsNewID(t *testing.T) {
 	if err != nil || v.VideoOnly[0].URL != "https://v/42.m4s" {
 		t.Fatalf("%+v, %v", v, err)
 	}
-	if got := c.cids.get("BV17x411w7KC"); got != 42 {
-		t.Fatalf("remembered %d", got)
+	views := p.count("view")
+	if cid, err := c.CID(context.Background(), "https://www.bilibili.com/video/BV17x411w7KC"); err != nil || cid != 42 || p.count("view") != views {
+		t.Fatalf("the comments of an open video: id %d, %v, %d page requests more", cid, err, p.count("view")-views)
+	}
+	if cid, err := c.CID(context.Background(), "https://www.bilibili.com/video/BV17x411w7KC?p=2"); err != nil || cid != 5 {
+		t.Fatalf("the comments of the second part: id %d, %v", cid, err)
 	}
 }
 

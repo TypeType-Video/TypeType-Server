@@ -31,6 +31,9 @@ func (c *Client) CID(ctx context.Context, rawURL string) (int64, error) {
 	if bv == "" {
 		return 0, fmt.Errorf("%w: no BV id", ErrUnavailable)
 	}
+	if cid := c.cids.get(bv); cid > 0 && Part(rawURL) == 1 {
+		return cid, nil
+	}
 	view, err := c.Get(ctx, "https://api.bilibili.com/x/web-interface/wbi/view?bvid="+bv, rawURL)
 	if err != nil {
 		return 0, err
