@@ -77,6 +77,12 @@ func (k *Cache) RefreshIfValueMatches(ctx context.Context, key, value string, tt
 	return n == 1, err
 }
 
+func (k *Cache) ExpireAt(ctx context.Context, key string, at time.Time) error {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	return k.c.Do(ctx, k.c.B().Expireat().Key(key).Timestamp(at.Unix()).Build()).Error()
+}
+
 func (k *Cache) Increment(ctx context.Context, key string, ttl time.Duration) (int64, error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()

@@ -2,10 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -22,12 +18,8 @@ import (
 )
 
 const (
-	browserUA       = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
-	bilibiliUA      = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-	imageTTL        = 24 * time.Hour
-	maxKeptImage    = 512 << 10
-	shortLivedSecs  = 100
-	keptCacheHeader = "public, max-age=86400"
+	browserUA  = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
+	bilibiliUA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 )
 
 var twitchChatImageHosts = map[string]bool{"cdn.betterttv.net": true, "cdn.7tv.app": true, "cdn.frankerfacez.com": true}
@@ -100,11 +92,6 @@ func newProxyClient(youtubeProxy string) *http.Client {
 var trackingParams = regexp.MustCompile(`[&?](cpn|pppid)=[^&]*`)
 var googlevideoURL = regexp.MustCompile(`https://[a-z0-9.\-]+\.googlevideo\.com/\S+`)
 
-type keptImage struct {
-	ContentType string `json:"contentType"`
-	Body        string `json:"body"`
-}
-
 var copyBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
 
 func (s *Server) proxyRoutes(rt *Router) {
@@ -143,19 +130,17 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	isImageHost := hostIs(target.Hostname(), "ytimg.com") || hostIs(target.Hostname(), "ggpht.com") || hostIs(target.Hostname(), "googleusercontent.com")
 	key := ""
 	if rangeHeader == "" && isImageHost {
-		sum := sha256.Sum256([]byte(raw))
-		key = "go:proxy-image:" + hex.EncodeToString(sum[:16])
-		if v, ok, _ := s.Cache.Get(r.Context(), key); ok {
-			var img keptImage
-			if json.Unmarshal([]byte(v), &img) == nil {
-				if body, err := base64.StdEncoding.DecodeString(img.Body); err == nil {
-					writeKept(w, img.ContentType, body)
-					return
-				}
-			}
+		key = imageKey(raw)
+		if img, ok := s.keptImage(r.Context(), key); ok {
+			img.write(w)
+			return
 		}
 	}
 	ctx := r.Context()
+	if key != "" {
+		// Others may be waiting on this image: a viewer who leaves does not take it away from them.
+		ctx = context.WithoutCancel(ctx)
+	}
 	if rangeHeader == "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
@@ -180,7 +165,19 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	if rangeHeader != "" {
 		req.Header.Set("Range", rangeHeader)
 	}
-	res, err := s.proxyClient.Do(req)
+	ask := func() (*http.Response, error) { return s.proxyClient.Do(req) }
+	var res *http.Response
+	var err error
+	if key == "" {
+		res, err = ask()
+	} else {
+		var img keptImage
+		var kept bool
+		if img, kept, res, err = s.imageOrResponse(key, ask); kept {
+			img.write(w)
+			return
+		}
+	}
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -218,21 +215,6 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, out)
 		return
 	}
-	if key != "" && status == http.StatusOK && strings.HasPrefix(ct, "image/") && maxAge(res.Header.Get("Cache-Control")) >= shortLivedSecs {
-		head, err := io.ReadAll(io.LimitReader(res.Body, maxKeptImage+1))
-		if err == nil && len(head) <= maxKeptImage {
-			if b, err := json.Marshal(keptImage{ContentType: ct, Body: base64.StdEncoding.EncodeToString(head)}); err == nil {
-				go s.Cache.Set(context.Background(), key, string(b), imageTTL)
-			}
-			writeKept(w, ct, head)
-			return
-		}
-		h.Set("Content-Type", ct)
-		w.WriteHeader(status)
-		w.Write(head)
-		copyBody(w, res.Body)
-		return
-	}
 	h.Set("Content-Type", ct)
 	for _, k := range []string{"Content-Range", "Accept-Ranges", "Cache-Control", "Content-Length"} {
 		if v := res.Header.Get(k); v != "" {
@@ -247,15 +229,6 @@ func copyBody(w io.Writer, r io.Reader) {
 	buf := copyBufs.Get().(*[]byte)
 	io.CopyBuffer(w, r, *buf)
 	copyBufs.Put(buf)
-}
-
-func writeKept(w http.ResponseWriter, ct string, body []byte) {
-	h := w.Header()
-	h.Set("Content-Type", ct)
-	h.Set("Content-Length", strconv.Itoa(len(body)))
-	h.Set("Cache-Control", keptCacheHeader)
-	w.WriteHeader(http.StatusOK)
-	w.Write(body)
 }
 
 var maxAgeRe = regexp.MustCompile(`max-age=(\d+)`)
