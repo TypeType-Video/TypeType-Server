@@ -183,20 +183,6 @@ func (c *Client) fillGrid(ch *Channel, items []any) {
 	}
 }
 
-func fromShortsLockup(s map[string]any) (VideoItem, bool) {
-	id := Str(s, "onTap", "innertubeCommand", "reelWatchEndpoint", "videoId")
-	if id == "" {
-		return VideoItem{}, false
-	}
-	it := VideoItem{ID: WatchURL(id), URL: WatchURL(id), Title: Str(s, "overlayMetadata", "primaryText", "content"), Duration: -1,
-		ViewCount: -1, Uploaded: -1, StreamType: "video_stream", IsShortFormContent: true}
-	it.ThumbnailURL = LastURL(List(s, "thumbnail", "sources"))
-	if n, ok := MixedNumber(Str(s, "overlayMetadata", "secondaryText", "content")); ok {
-		it.ViewCount = n
-	}
-	return it, it.Title != ""
-}
-
 func parseChannelHeader(ch *Channel, res map[string]any) {
 	meta := Obj(res, "metadata", "channelMetadataRenderer")
 	ch.Name, ch.Description = Str(meta, "title"), Str(meta, "description")

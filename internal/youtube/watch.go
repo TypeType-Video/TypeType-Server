@@ -53,7 +53,7 @@ type Watch struct {
 	Chapters                        []Chapter
 	Subtitles                       []Subtitle
 	Frames                          []Frames
-	Related                         []VideoItem
+	Related, RelatedShorts          []VideoItem
 	RelatedContinuation             string
 	PlayableReason                  string
 	Playable                        bool
@@ -309,6 +309,8 @@ func parseNext(w *Watch, n map[string]any, now time.Time) {
 			if v, ok := FromVideoRenderer(cv, now); ok {
 				w.Related = append(w.Related, v)
 			}
+		} else if shelf := Obj(it, "reelShelfRenderer"); shelf != nil {
+			w.RelatedShorts = fromShelf(List(shelf, "items"))
 		} else if t := Str(it, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
 			w.RelatedContinuation = t
 		}
