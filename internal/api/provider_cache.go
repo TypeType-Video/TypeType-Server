@@ -15,7 +15,7 @@ import (
 // the provider serves them all. It is short, so that opening a video again also renews links that stopped working.
 const (
 	providerVideoTTL   = 2 * time.Minute
-	providerRelatedTTL = time.Hour
+	providerRelatedTTL = 6 * time.Hour
 	providerWait       = 25 * time.Second
 )
 

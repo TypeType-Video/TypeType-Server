@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"typetype.dev/server/internal/sabr"
+	"typetype.dev/server/internal/youtube"
 )
 
 // youtubeStreamCore is the part of a YouTube video page that is the same for every viewer, kept as CachedStreamService
@@ -59,6 +60,7 @@ func (s *Server) youtubeStreamCore(ctx context.Context, id, raw string) (*stream
 		if watch != nil {
 			if watch.Related != nil {
 				resp.RelatedStreams = watch.Related
+				s.keepNeighbours(ctx, id, youtube.Suggested{Videos: watch.Related, Shorts: watch.RelatedShorts})
 			}
 			resp.restriction = watch.Restriction
 		}

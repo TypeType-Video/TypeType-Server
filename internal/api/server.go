@@ -73,6 +73,7 @@ type Server struct {
 	pluginHTTP       *http.Client
 	refusals         *refusals
 	blocks           *blocks
+	near             neighbours
 }
 
 type zones struct {

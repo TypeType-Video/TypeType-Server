@@ -60,7 +60,7 @@ func newRecRelay(s *Server) *recRelay {
 			return ch.Videos
 		},
 		Trending: func(ctx context.Context) []youtube.VideoItem {
-			videos, _ := s.YT.Trending(ctx)
+			videos, _ := s.trending(ctx, 0)
 			return videos
 		},
 		Related: s.relatedVideos,
@@ -159,18 +159,22 @@ func (s *Server) relatedVideos(ctx context.Context, videoURL string) ([]youtube.
 	if id == "" {
 		return nil, false
 	}
+	if near, ok := s.keptNeighbours(ctx, id); ok {
+		return near.Videos, false
+	}
 	area := cacheArea[[]youtube.VideoItem]{name: "related", admit: func(v []youtube.VideoItem) admission {
 		return firstPageAdmission("", len(v) == 0, 300)
 	}}
 	videos, fail := publicCached(s, ctx, area, "youtube-related:v1:"+id, func(ctx context.Context) ([]youtube.VideoItem, *extractFail) {
-		videos, err := s.YT.Related(ctx, id)
+		near, err := s.YT.Related(ctx, id)
 		switch {
 		case refusedByYoutube(err):
 			return nil, &extractFail{Status: http.StatusServiceUnavailable, Message: providerBlockedMessage, Code: "provider_access_blocked"}
 		case err != nil:
 			return nil, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Could not load related videos", Code: "error"}
 		}
-		return videos, nil
+		s.keepNeighbours(ctx, id, *near)
+		return near.Videos, nil
 	})
 	if fail != nil {
 		return nil, fail.Code == "provider_access_blocked"
