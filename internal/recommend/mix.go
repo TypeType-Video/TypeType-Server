@@ -272,10 +272,8 @@ func mix(pool *Pool, c Cursor, limit int, intent Intent, shorts bool, now time.T
 			var i int
 			if v, i = m.pickDiscovery(pool, forceNovelty, now); v != nil {
 				m.discIndex, novelty = i, true
-			} else if !force {
-				if v, i = m.pick(pool.Subscriptions, m.subIndex, false, now); v != nil {
-					m.subIndex, sub = i, true
-				}
+			} else if v, i = m.pick(pool.Subscriptions, m.subIndex, false, now); v != nil {
+				m.subIndex, sub = i, true
 			}
 		} else {
 			var i int
