@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,8 +17,9 @@ import (
 // bootstrap: the player only creates it after loading its code, a few hundred milliseconds later, and finds it
 // prewarmed under the same key. The formats are the ones the web player picks by default (defaultSabrItag and
 // pickSabrAudio): the highest height not above the one the page sends, else the viewer's default quality, H.264 first,
-// then VP9, then AV1, and the default audio, never HDR (the web takes it only on an HDR display). A guess the player
-// does not confirm costs the initialization segments and a few seconds of media, and the idle sweep releases it.
+// then VP9, then AV1, and the default audio, without the codecs the page says the browser lacks, never HDR (the web takes
+// it only on an HDR display). A guess the player does not confirm costs the initialization segments and a few seconds
+// of media, and the idle sweep releases it.
 func (s *Server) earlySession(r *http.Request, id string, in *sabr.Info) {
 	if in == nil || in.Live || strings.EqualFold(os.Getenv("SABR_EARLY_SESSION"), "off") {
 		return
@@ -35,17 +38,14 @@ func (s *Server) earlySession(r *http.Request, id string, in *sabr.Info) {
 		}
 		cancel()
 	}
-	video := defaultWebVideo(in, limit)
-	audio := defaultWebAudio(id, in)
+	without := strings.Split(r.URL.Query().Get("without"), ",")
+	video := defaultWebVideo(in, limit, slices.Contains(without, "avc"))
+	audio := defaultWebAudio(id, in, slices.Contains(without, "aac"))
 	if video == nil || audio == nil {
 		return
 	}
-	var start int64
-	if t := r.URL.Query().Get("t"); t != "" {
-		if n, err := strconv.ParseInt(strings.TrimSuffix(t, "s"), 10, 64); err == nil && n > 0 {
-			start = n * 1000
-		}
-	} else if user != "" && !strings.HasPrefix(user, "guest:") {
+	start := linkOrSavedStart(r.URL.Query(), in.DurationMs)
+	if start == 0 && user != "" && !strings.HasPrefix(user, "guest:") && r.URL.Query().Get("t") == "" {
 		start = s.savedResumeMs(r.Context(), user, id, in.DurationMs)
 	}
 	if start > 0 && s.refusals.holds(id, time.Now()) {
@@ -69,6 +69,21 @@ func (s *Server) earlySession(r *http.Request, id string, in *sabr.Info) {
 		"audioItag", ai, "startMs", start)
 }
 
+// linkOrSavedStart is where the page says the player will start: the time in the link, or the position a visitor
+// without an account keeps in the browser (savedMs), judged like a position the server saved.
+func linkOrSavedStart(q url.Values, durationMs int64) int64 {
+	if t := q.Get("t"); t != "" {
+		if n, err := strconv.ParseInt(strings.TrimSuffix(t, "s"), 10, 64); err == nil && n > 0 {
+			return n * 1000
+		}
+		return 0
+	}
+	if saved, err := strconv.ParseInt(q.Get("savedMs"), 10, 64); err == nil && saved > 0 {
+		return resumeFrom(saved, durationMs)
+	}
+	return 0
+}
+
 // askedQuality is the height the web player will start at, which it sends with the bootstrap: for "auto" it depends on
 // the screen and the measured speed, which only the browser knows.
 func askedQuality(r *http.Request) (int, bool) {
@@ -79,7 +94,7 @@ func askedQuality(r *http.Request) (int, bool) {
 // defaultWebAudio is pickSabrAudio: the first stream of the preferred default track, in the order the stream lists
 // them, that every browser decodes. The highest bitrate AAC was a guess the player never confirmed (5.1 at 384 kbps
 // against its stereo 128 kbps), so every early session went unused.
-func defaultWebAudio(id string, in *sabr.Info) *sabr.Format {
+func defaultWebAudio(id string, in *sabr.Info, noAAC bool) *sabr.Format {
 	_, streams := sabrStreams(id, in)
 	r := streamResponse{AudioStreams: streams}
 	applyAudioContract(&r)
@@ -87,7 +102,7 @@ func defaultWebAudio(id string, in *sabr.Info) *sabr.Format {
 		if r.PreferredDefaultAudioTrackID != nil && (a.AudioTrackID == nil || *a.AudioTrackID != *r.PreferredDefaultAudioTrackID) {
 			continue
 		}
-		if a.Codec == nil || !strings.HasPrefix(*a.Codec, "mp4a.") && *a.Codec != "opus" {
+		if a.Codec == nil || *a.Codec != "opus" && (noAAC || !strings.HasPrefix(*a.Codec, "mp4a.")) {
 			continue
 		}
 		track := ""
@@ -111,7 +126,7 @@ func webCodecRank(mime string) int {
 	return 3
 }
 
-func defaultWebVideo(in *sabr.Info, limit int) *sabr.Format {
+func defaultWebVideo(in *sabr.Info, limit int, noAVC bool) *sabr.Format {
 	tier := func(f *sabr.Format) int {
 		if n, err := strconv.Atoi(strings.SplitN(f.QualityLabel, "p", 2)[0]); err == nil && n > 0 {
 			return n
@@ -121,7 +136,7 @@ func defaultWebVideo(in *sabr.Info, limit int) *sabr.Format {
 	var best *sabr.Format
 	for i := range in.Formats {
 		f := &in.Formats[i]
-		if !f.IsVideo() || f.IsHDR() || in.SelectVideo(f.Itag) == nil || webCodecRank(f.MimeType) > 2 || tier(f) > limit {
+		if !f.IsVideo() || f.IsHDR() || in.SelectVideo(f.Itag) == nil || webCodecRank(f.MimeType) > 2 || noAVC && webCodecRank(f.MimeType) == 0 || tier(f) > limit {
 			continue
 		}
 		switch {
