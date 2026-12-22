@@ -282,7 +282,7 @@ func (s *Server) shortsFeedRoutes(rt *Router) {
 			videos, next = pageOf(all, page, limit)
 		} else {
 			subs, _ := pageOf(all, page, limit)
-			pool, err := s.recs.resolve(r, user, 0, recommend.IntentAuto, true)
+			pool, err := s.recs.resolve(r, user, 0, recommend.IntentAuto, true, firstPoolWait)
 			if err != nil {
 				s.fail(w, r, err)
 				return

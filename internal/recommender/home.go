@@ -18,6 +18,7 @@ type HomePage struct {
 	HasMore    bool
 	Algorithm  string
 	Rows       []Row
+	BuiltAt    int64
 }
 
 // Home is RecommenderHomeService: the home page of a user who turned the recommender on, from a kept page or one
@@ -112,6 +113,12 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 				break
 			}
 		}
+		if page == nil {
+			if page = h.store.Reopen(ctx, user, algorithm, st, wanted); page != nil {
+				next := (wanted + 1) % h.cfg.PageVariants
+				h.start(request(next), next)
+			}
+		}
 	}
 	if page != nil {
 		h.metrics.PagesFromCache.Add(1)
@@ -139,7 +146,7 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	from := min(offset, len(page.Items))
 	slice := page.Items[from:min(from+limit, len(page.Items))]
 	hidden := h.store.Hidden(ctx, user)
-	out := &HomePage{Items: []youtube.VideoItem{}, Algorithm: page.Algorithm, Rows: page.Rows}
+	out := &HomePage{Items: []youtube.VideoItem{}, Algorithm: page.Algorithm, Rows: page.Rows, BuiltAt: page.BuiltAt}
 	for _, v := range slice {
 		if !hidden[v.URL] {
 			out.Items = append(out.Items, v)

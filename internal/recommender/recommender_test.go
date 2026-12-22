@@ -317,6 +317,44 @@ func TestHomeBuildsPagesAndHides(t *testing.T) {
 	}
 }
 
+func TestHomeOpensOnTheLastPageAfterALongAbsence(t *testing.T) {
+	srv, plans := fakeSignals(t, false)
+	ctx := context.Background()
+	b := testBuilder(srv.URL)
+	cache, cfg := newMemCache(), testConfig(srv.URL)
+	admin := func(context.Context) (Admin, error) { return Admin{Enabled: true}, nil }
+	settings := NewSettingsService(nil, cache, cfg, admin)
+	algo := "signals"
+	raw, _ := json.Marshal(Settings{Enabled: true, AlgorithmID: &algo})
+	cache.Set(ctx, settingsKey("u"), string(raw), time.Minute)
+	store := NewPageStore(cache, cfg)
+	home := NewHome(cfg, admin, settings, nil, b, store, b.metrics)
+	built := home.Get(ctx, "u", 1, "", "en", "UTC")
+
+	store.now = func() time.Time { return time.Now().Add(2 * cfg.PageTTL) }
+	b.metrics.PagesFromCache.Store(0)
+	back := home.Get(ctx, "u", 1, "", "en", "UTC")
+	if back == nil || back.Items[0].URL != "s1" || back.BuiltAt != built.BuiltAt || b.metrics.PagesFromCache.Load() != 1 {
+		t.Fatalf("not the last page: %+v", back)
+	}
+	if next := home.Get(ctx, "u", 1, *back.NextCursor, "en", "UTC"); next == nil || next.BuiltAt != built.BuiltAt {
+		t.Fatalf("the second page comes from another one: %+v", next)
+	}
+	for range 100 {
+		if plans.Load() == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if plans.Load() != 2 {
+		t.Fatalf("no new page prepared: %d plans", plans.Load())
+	}
+	home.Forget(ctx, "u")
+	if store.Reopen(ctx, "u", algo, Settings{Enabled: true, AlgorithmID: &algo}, 0) != nil {
+		t.Fatal("a forgotten page came back")
+	}
+}
+
 func TestASnapshotNamesDislikesOnlyWhenTheAlgorithmMayReadThem(t *testing.T) {
 	for _, allowed := range []bool{true, false} {
 		snaps := NewSnapshots(nil, nil, func(context.Context, string) ([]string, []string, error) { return nil, nil, nil },

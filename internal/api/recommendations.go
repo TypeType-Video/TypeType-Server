@@ -189,7 +189,8 @@ func (p *recPools) prepare(key string, build func(context.Context) (recommend.Po
 	return done
 }
 
-func (p *recPools) resolve(r *http.Request, user string, svc int, intent recommend.Intent, shorts bool) (*recommend.Pool, error) {
+// resolve gives the pool of a page; without one, not even an old one, it waits patience for the first to be built.
+func (p *recPools) resolve(r *http.Request, user string, svc int, intent recommend.Intent, shorts bool, patience time.Duration) (*recommend.Pool, error) {
 	key := poolKey(user, svc, shorts)
 	if pool, ok := p.read(r.Context(), key); ok {
 		return pool, nil
@@ -209,7 +210,7 @@ func (p *recPools) resolve(r *http.Request, user string, svc int, intent recomme
 		if pool, ok := p.read(r.Context(), key); ok {
 			return pool, nil
 		}
-	case <-time.After(firstPoolWait):
+	case <-time.After(patience):
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}

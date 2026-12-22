@@ -23,6 +23,7 @@ const (
 	lastTraceTTL  = 24 * time.Hour
 	hiddenTTL     = 24 * time.Hour
 	maxHidden     = 500
+	lastPageTTL   = 3 * 24 * time.Hour
 )
 
 func NewPageStore(cache Cache, cfg Config) *PageStore {
@@ -45,20 +46,36 @@ func (p *PageStore) SeedFor(variant int) int32 {
 }
 
 func (p *PageStore) Get(ctx context.Context, user, algorithm string, st Settings, variant int) *Page {
-	raw, ok, _ := p.cache.Get(ctx, p.key(ctx, user, algorithm, st, variant))
+	page, _ := p.read(ctx, p.key(ctx, user, algorithm, st, variant))
+	return page
+}
+
+func (p *PageStore) read(ctx context.Context, key string) (*Page, string) {
+	raw, ok, _ := p.cache.Get(ctx, key)
 	if !ok {
-		return nil
+		return nil, ""
 	}
 	var page Page
 	if json.Unmarshal([]byte(raw), &page) != nil {
+		return nil, ""
+	}
+	return &page, raw
+}
+
+// Reopen brings the last page built back as this variant, for a visit after every page expired.
+func (p *PageStore) Reopen(ctx context.Context, user, algorithm string, st Settings, variant int) *Page {
+	page, raw := p.read(ctx, p.lastKey(ctx, user, algorithm, st))
+	if page == nil || len(page.Items) == 0 {
 		return nil
 	}
-	return &page
+	p.cache.Set(ctx, p.key(ctx, user, algorithm, st, variant), raw, p.cfg.PageTTL)
+	return page
 }
 
 func (p *PageStore) Put(ctx context.Context, user string, st Settings, variant int, page *Page) {
 	if b, err := json.Marshal(page); err == nil {
 		p.cache.Set(ctx, p.key(ctx, user, page.Algorithm, st, variant), string(b), p.cfg.PageTTL)
+		p.cache.Set(ctx, p.lastKey(ctx, user, page.Algorithm, st), string(b), lastPageTTL)
 	}
 	if page.Trace != nil {
 		if b, err := json.Marshal(page.Trace); err == nil {
@@ -123,14 +140,21 @@ func (p *PageStore) Forget(ctx context.Context, user string) {
 }
 
 func (p *PageStore) key(ctx context.Context, user, algorithm string, st Settings, variant int) string {
+	return p.prefix(ctx, user, algorithm, st) + strconv.Itoa(int(p.SeedFor(variant)))
+}
+
+func (p *PageStore) lastKey(ctx context.Context, user, algorithm string, st Settings) string {
+	return p.prefix(ctx, user, algorithm, st) + "last"
+}
+
+func (p *PageStore) prefix(ctx context.Context, user, algorithm string, st Settings) string {
 	gen, ok, _ := p.cache.Get(ctx, "recommender:generation:v1:"+user)
 	if !ok {
 		gen = "0"
 	}
 	st.Enabled = true
 	sum := sha256.Sum256([]byte(st.storedJSON()))
-	return "recommender:page:v1:" + user + ":" + gen + ":" + algorithm + ":" + hex.EncodeToString(sum[:8]) + ":" +
-		strconv.Itoa(int(p.SeedFor(variant)))
+	return "recommender:page:v1:" + user + ":" + gen + ":" + algorithm + ":" + hex.EncodeToString(sum[:8]) + ":"
 }
 
 // Cursor is RecommenderPageCursor: "rec.<variant>.<offset>".

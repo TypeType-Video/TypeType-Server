@@ -59,13 +59,16 @@ func (s *Server) recommendationRoutes(rt *Router) {
 		if !ok {
 			return
 		}
+		patience := firstPoolWait
 		if req.svc == 0 {
+			started := time.Now()
 			if page := s.rec.home.Get(r.Context(), user, req.limit, r.URL.Query().Get("cursor"), recLocale(r), recTimezone(r)); page != nil {
 				s.writeRecommenderPage(w, r, user, page)
 				return
 			}
+			patience -= time.Since(started)
 		}
-		pool, err := s.recs.resolve(r, user, req.svc, req.intent, false)
+		pool, err := s.recs.resolve(r, user, req.svc, req.intent, false, patience)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -87,7 +90,7 @@ func (s *Server) recommendationRoutes(rt *Router) {
 		if !ok {
 			return
 		}
-		pool, err := s.recs.resolve(r, user, req.svc, req.intent, true)
+		pool, err := s.recs.resolve(r, user, req.svc, req.intent, true, firstPoolWait)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -118,7 +121,8 @@ func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user strin
 // writeRecommenderPage answers with a page of the external recommender, through the same filters, keeping in each
 // row only the videos left on this page.
 func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, user string, page *recommender.HomePage) {
-	items, err := s.homeItems(r, user, page.Items, false)
+	unseen, unseenRows := withoutWatched(page.Items, page.Rows, s.watchedAfter(r.Context(), user, page.BuiltAt))
+	items, err := s.homeItems(r, user, unseen, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -128,7 +132,7 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 		shown[v.URL] = true
 	}
 	rows := []recommender.Row{}
-	for _, row := range page.Rows {
+	for _, row := range unseenRows {
 		var urls []string
 		for _, u := range row.VideoURLs {
 			if shown[u] {

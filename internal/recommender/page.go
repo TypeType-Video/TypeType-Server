@@ -23,6 +23,7 @@ type Page struct {
 	Rows      []Row               `json:"rows"`
 	Items     []youtube.VideoItem `json:"items"`
 	Trace     *Trace              `json:"trace"`
+	BuiltAt   int64               `json:"builtAt"`
 }
 
 // Trace is RecommenderPageTrace, shown on the last page view.
@@ -128,7 +129,8 @@ func (b *Builder) Build(ctx context.Context, req PageRequest) *Page {
 			}
 		}
 	}
-	return &Page{Algorithm: req.AlgorithmID, Rows: rows, Items: items, Trace: readTrace(req.AlgorithmID, ranked, rows, candidates, time.Now().UnixMilli())}
+	now := time.Now().UnixMilli()
+	return &Page{Algorithm: req.AlgorithmID, Rows: rows, Items: items, Trace: readTrace(req.AlgorithmID, ranked, rows, candidates, now), BuiltAt: now}
 }
 
 // rank asks by plan id, and by the whole snapshot again when the service forgot that plan.
