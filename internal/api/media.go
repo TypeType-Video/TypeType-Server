@@ -62,8 +62,24 @@ func min64(a, b time.Duration) time.Duration {
 	return b
 }
 
+// mediaLink is a provider address under the handle clients see; the store keeps one until the other stops working.
+type mediaLink struct {
+	handle, target string
+	ttl            time.Duration
+}
+
+func (l mediaLink) key() string { return "provider-media:v1:" + l.handle }
+
 // mediaPath stores the target and returns its /media path, or "" when the URL cannot be proxied or has expired.
 func (s *Server) mediaPath(ctx context.Context, raw string, alternates []string, bid *string) string {
+	link, ok := newMediaLink(raw, alternates, bid)
+	if !ok || s.Cache.Set(ctx, link.key(), link.target, link.ttl) != nil {
+		return ""
+	}
+	return "/media/" + link.handle
+}
+
+func newMediaLink(raw string, alternates []string, bid *string) (mediaLink, bool) {
 	if bid == nil || strings.TrimSpace(*bid) == "" {
 		bid = nicoBid(nil, raw)
 	}
@@ -74,7 +90,7 @@ func (s *Server) mediaPath(ctx context.Context, raw string, alternates []string,
 		provider = proxyProvider(u.Hostname())
 	}
 	if provider != "bilibili" && provider != "niconico" {
-		return ""
+		return mediaLink{}, false
 	}
 	clean := trackingParams.ReplaceAllString(u.String(), "")
 	ttl := mediaTTL(clean)
@@ -102,7 +118,7 @@ func (s *Server) mediaPath(ctx context.Context, raw string, alternates []string,
 		}
 	}
 	if ttl <= 0 {
-		return ""
+		return mediaLink{}, false
 	}
 	in := "provider-media:v1:" + clean + "\x00"
 	if bid != nil {
@@ -114,10 +130,7 @@ func (s *Server) mediaPath(ctx context.Context, raw string, alternates []string,
 	sum := sha256.Sum256([]byte(in))
 	handle := "m1_" + base64.RawURLEncoding.EncodeToString(sum[:18])
 	b, _ := json.Marshal(mediaTarget{URL: clean, DomandBid: bid, Alternates: alts})
-	if err := s.Cache.Set(ctx, "provider-media:v1:"+handle, string(b), ttl); err != nil {
-		return ""
-	}
-	return "/media/" + handle
+	return mediaLink{handle, string(b), ttl}, true
 }
 
 func (s *Server) mediaRoutes(rt *Router) {
@@ -206,7 +219,10 @@ func (s *Server) openMedia(ctx context.Context, urls []string, bid *string, rng 
 			if err != nil {
 				return nil, &commentErr{http.StatusUnprocessableEntity, "Proxy fetch failed", "error"}
 			}
-			text := s.rewriteProviderHLS(ctx, body, target, bid)
+			text, err := s.rewriteProviderHLS(ctx, body, target, bid)
+			if err != nil {
+				return nil, &commentErr{http.StatusServiceUnavailable, "Media handle service is unavailable", "media_handle_unavailable"}
+			}
 			return &mediaReply{status: res.StatusCode, ctype: res.Header.Get("Content-Type"), text: []byte(text)}, nil
 		}
 		ct := res.Header.Get("Content-Type")

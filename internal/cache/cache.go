@@ -60,6 +60,34 @@ func (k *Cache) Set(ctx context.Context, key, value string, ttl time.Duration) e
 	return k.c.Do(ctx, k.c.B().Setex().Key(key).Seconds(seconds(ttl)).Value(value).Build()).Error()
 }
 
+// Entry is a value and how long to keep it.
+type Entry struct {
+	Value string
+	TTL   time.Duration
+}
+
+// groupTimeout is longer than opTimeout: many entries go at once, and the caller has nothing to show without them.
+const groupTimeout = time.Second
+
+// SetAll stores every entry in one round trip, and fails when a single one is refused.
+func (k *Cache) SetAll(ctx context.Context, entries map[string]Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), groupTimeout)
+	defer cancel()
+	commands := make(rueidis.Commands, 0, len(entries))
+	for key, e := range entries {
+		commands = append(commands, k.c.B().Setex().Key(key).Seconds(seconds(e.TTL)).Value(e.Value).Build())
+	}
+	for _, reply := range k.c.DoMulti(ctx, commands...) {
+		if err := reply.Error(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (k *Cache) SetIfAbsent(ctx context.Context, key, value string, ttl time.Duration) (bool, error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()

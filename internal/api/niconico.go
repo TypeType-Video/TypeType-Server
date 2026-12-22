@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"typetype.dev/server/internal/cache"
 	"typetype.dev/server/internal/httpx"
 	"typetype.dev/server/internal/niconico"
 	"typetype.dev/server/internal/youtube"
@@ -184,46 +185,27 @@ func (s *Server) niconicoStream(w http.ResponseWriter, r *http.Request) {
 }
 
 // rewriteProviderHLS points every playlist, key and segment of a provider playlist at its own media handle, keeping
-// the bid cookie, as rewriteProviderHlsManifest does.
-func (s *Server) rewriteProviderHLS(ctx context.Context, body, base string, bid *string) string {
+// the bid cookie, as rewriteProviderHlsManifest does. The handles are stored together or not at all: a playlist with
+// some provider addresses left in it would not play, and would send the viewer's device to the provider.
+func (s *Server) rewriteProviderHLS(ctx context.Context, body, base string, bid *string) (string, error) {
 	b, err := url.Parse(base)
 	if err != nil {
-		return body
+		return "", err
 	}
-	resolve := func(ref string) string {
+	entries := map[string]cache.Entry{}
+	mapped := func(ref string) string {
 		u, err := b.Parse(ref)
 		if err != nil {
 			return ref
 		}
-		return u.String()
+		link, ok := newMediaLink(u.String(), nil, bid)
+		if !ok {
+			return u.String()
+		}
+		entries[link.key()] = cache.Entry{Value: link.target, TTL: link.ttl}
+		return "../media/" + link.handle
 	}
-	refs := map[string]string{}
 	lines := strings.Split(body, "\n")
-	for _, line := range lines {
-		t := strings.TrimSpace(line)
-		switch {
-		case t == "":
-		case strings.HasPrefix(t, "#"):
-			for _, m := range uriAttr.FindAllStringSubmatch(t, -1) {
-				refs[resolve(m[1])] = ""
-			}
-		default:
-			refs[resolve(t)] = ""
-		}
-	}
-	mapRefs(refs, 32, func(ref string) string {
-		if p := s.mediaPath(ctx, ref, nil, bid); p != "" {
-			return "../media/" + strings.TrimPrefix(p, "/media/")
-		}
-		return ""
-	})
-	mapped := func(raw string) string {
-		r := resolve(raw)
-		if m := refs[r]; m != "" {
-			return m
-		}
-		return r
-	}
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
 		switch {
@@ -234,31 +216,10 @@ func (s *Server) rewriteProviderHLS(ctx context.Context, body, base string, bid 
 			lines[i] = mapped(t)
 		}
 	}
-	return strings.Join(lines, "\n")
-}
-
-// mapRefs sets each key of refs to what handle returns, at most limit at a time. The keys are copied first: walking
-// the map while the handles write into it stops the whole process.
-func mapRefs(refs map[string]string, limit int, handle func(string) string) {
-	keys := make([]string, 0, len(refs))
-	for ref := range refs {
-		keys = append(keys, ref)
+	if err := s.Cache.SetAll(ctx, entries); err != nil {
+		return "", err
 	}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, limit)
-	for _, ref := range keys {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			if mapped := handle(ref); mapped != "" {
-				mu.Lock()
-				refs[ref] = mapped
-				mu.Unlock()
-			}
-		})
-	}
-	wg.Wait()
+	return strings.Join(lines, "\n"), nil
 }
 
 func isHLSResponse(ct, target string) bool {
