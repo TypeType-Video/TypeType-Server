@@ -124,9 +124,14 @@ func settleVideos(tab string, videos []youtube.VideoItem) {
 	}
 }
 
+// packers are reused: a new one allocates 1.2 MB of tables to write 2 KB.
+var packers = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
+
 func packChannel(cv channelVideos) (string, error) {
 	var b bytes.Buffer
-	z := gzip.NewWriter(&b)
+	z := packers.Get().(*gzip.Writer)
+	defer packers.Put(z)
+	z.Reset(&b)
 	if err := json.NewEncoder(z).Encode(storedChannel{cv.at.UnixMilli(), cv.videos}); err != nil {
 		return "", err
 	}
