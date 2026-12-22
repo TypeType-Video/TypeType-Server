@@ -53,6 +53,7 @@ AND url = (SELECT url FROM history WHERE id = $1 AND user_id = $2) AND (id = $1 
 			s.fail(w, r, err)
 			return
 		}
+		s.forgetHomes(r.Context(), user)
 		s.DB.Exec(r.Context(), "DELETE FROM progress WHERE user_id = $1", user)
 		w.WriteHeader(http.StatusNoContent)
 	}))

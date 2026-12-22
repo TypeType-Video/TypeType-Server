@@ -229,3 +229,13 @@ func (p *recPools) invalidate(ctx context.Context, user string) {
 		}
 	}
 }
+
+// forgetHomes drops the pages prepared for users whose history or account is gone.
+func (s *Server) forgetHomes(ctx context.Context, users ...string) {
+	for _, user := range users {
+		s.recs.invalidate(ctx, user)
+		if s.rec != nil {
+			s.rec.home.Forget(ctx, user)
+		}
+	}
+}

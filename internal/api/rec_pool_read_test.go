@@ -63,3 +63,20 @@ func TestShortsPagesCannotWriteIntoTheSharedFeed(t *testing.T) {
 		t.Fatal("appending to a page wrote into the feed")
 	}
 }
+
+func TestPreparedPagesLeaveWithTheHistory(t *testing.T) {
+	s := testCacheServer(t)
+	s.recs = newRecPools(s)
+	user := "forget-" + contentPlaybackNonce()
+	for _, shorts := range []bool{false, true} {
+		s.recs.store(t.Context(), poolKey(user, 0, shorts), recPoolOf(4), time.Minute)
+	}
+	s.forgetHomes(t.Context(), user)
+	for _, shorts := range []bool{false, true} {
+		for _, key := range []string{poolKey(user, 0, shorts), poolKey(user, 0, shorts) + ":stale"} {
+			if _, ok := s.recs.read(t.Context(), key); ok {
+				t.Errorf("%s is still there", key)
+			}
+		}
+	}
+}
