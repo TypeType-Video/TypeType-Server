@@ -77,6 +77,7 @@ func run(log *slog.Logger) error {
 	go func() { errc <- hs.Serve(ln) }()
 	log.Info("ready", "port", cfg.Port, "startupMs", time.Since(start).Milliseconds(), "databaseMs", dbMs, "routes", written, "of", total)
 	go srv.Admin.Get(ctx)
+	go srv.ShrinkStoredImages(ctx)
 	select {
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {
