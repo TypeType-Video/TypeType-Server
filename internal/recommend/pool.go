@@ -1,11 +1,13 @@
 package recommend
 
 import (
+	"maps"
 	"math/rand/v2"
 	"sort"
 	"strings"
 	"time"
 
+	"typetype.dev/server/internal/store"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -53,6 +55,13 @@ type Profile struct {
 	ChannelTaste map[string]int
 }
 
+// Copy lets two pools be built at once: each adds what it finds to its own copy.
+func (p *Profile) Copy() *Profile {
+	c := *p
+	c.Seen, c.Subscriptions = maps.Clone(p.Seen), maps.Clone(p.Subscriptions)
+	return &c
+}
+
 // A channel gains or loses weight with each like or dislike, up to tasteCap of them.
 const (
 	tasteCap     = 3
@@ -85,8 +94,8 @@ func recency(uploaded int64, now time.Time) float64 {
 	return 1 / (1 + hours/60)
 }
 
-func score(v Video, p *Profile, base float64, intent Intent, now time.Time) float64 {
-	s := base + recency(v.Uploaded, now)
+func score(v Video, p *Profile, intent Intent, now time.Time) float64 {
+	s := recency(v.Uploaded, now)
 	if p.Subscriptions[v.UploaderURL] {
 		s += 0.2
 	}
@@ -115,15 +124,33 @@ type scored struct {
 	source Source
 }
 
-func scoreAndFilter(cands []Tagged, p *Profile, base float64, intent Intent, now time.Time) []scored {
+// SeenKey is how Profile.Seen names a video, whichever address it was watched at.
+func SeenKey(url string) string {
+	if id := store.VideoID(url); id != "" {
+		return id
+	}
+	return url
+}
+
+// aired is a live, or a video whose title reads like the recording of one.
+func aired(v Video) bool {
+	return v.IsLive || !v.IsShortFormContent && LiveLike(v.Title)
+}
+
+// drops is what never comes back: watched, disliked or blocked.
+func (p *Profile) drops(v Video) bool {
+	return p.Seen[SeenKey(v.URL)] || p.Disliked[v.URL] || p.Hidden != nil && p.Hidden(v)
+}
+
+func scoreAndFilter(cands []Tagged, p *Profile, intent Intent, now time.Time) []scored {
 	order := []string{}
 	by := map[string]scored{}
 	for _, t := range cands {
 		v := t.Video
-		if v.URL == "" || p.Seen[v.URL] || p.Disliked[v.URL] || p.Hidden != nil && p.Hidden(v) || v.IsLive || LiveLike(v.Title) {
+		if v.URL == "" || aired(v) || p.drops(v) {
 			continue
 		}
-		sc := scored{v, score(v, p, base, intent, now), t.Source}
+		sc := scored{v, score(v, p, intent, now), t.Source}
 		cur, ok := by[v.URL]
 		if !ok {
 			order = append(order, v.URL)
@@ -149,40 +176,20 @@ func scoreAndFilter(cands []Tagged, p *Profile, base float64, intent Intent, now
 	return out
 }
 
-// AssembleDiscovery is HomeRecommendationDiscoveryAssembler: unsubscribed, not live-like, distinct, capped.
-func AssembleDiscovery(p *Profile, cands []Tagged, limit int) []Tagged {
-	seen := map[string]bool{}
-	var out []Tagged
-	for _, t := range cands {
-		if len(out) >= limit {
-			break
-		}
-		if p.Subscriptions[t.Video.UploaderURL] || LiveLike(t.Video.Title) || seen[t.Video.URL] {
-			continue
-		}
-		seen[t.Video.URL] = true
-		out = append(out, t)
-	}
-	return out
-}
-
-// BuildPool is HomeRecommendationPoolBuilder for the home feed.
+// BuildPool sorts the subscriptions and keeps discovery in the order it was ranked.
 func BuildPool(p *Profile, subs, discovery []Tagged, intent Intent, now time.Time) Pool {
-	s := scoreAndFilter(subs, p, 1.5, intent, now)
-	d := scoreAndFilter(discovery, p, 1.0, intent, now)
 	pool := Pool{Subscriptions: []Video{}, Discovery: []Video{}, SourceByURL: map[string]Source{}}
-	inSubs := map[string]bool{}
-	for _, x := range s {
-		inSubs[x.video.URL] = true
+	for _, x := range scoreAndFilter(subs, p, intent, now) {
 		pool.Subscriptions = append(pool.Subscriptions, x.video)
 		pool.SourceByURL[x.video.URL] = x.source
 	}
-	for _, x := range d {
-		if inSubs[x.video.URL] {
+	for _, t := range discovery {
+		v := t.Video
+		if _, taken := pool.SourceByURL[v.URL]; taken || v.URL == "" || aired(v) || p.drops(v) {
 			continue
 		}
-		pool.Discovery = append(pool.Discovery, x.video)
-		pool.SourceByURL[x.video.URL] = x.source
+		pool.Discovery = append(pool.Discovery, v)
+		pool.SourceByURL[v.URL] = t.Source
 	}
 	return pool
 }
@@ -231,21 +238,32 @@ func (r *xorwow) intn(n int32) int32 {
 	}
 }
 
+// rotationSpread is how far a video may move from its rank on one visit to the next.
+const rotationSpread = 14
+
 func rotate(src []Video, seed int64) []Video {
-	n := min(len(src), 40)
-	if n <= 1 {
+	if len(src) <= 1 {
 		return src
 	}
-	out := append([]Video(nil), src...)
-	rnd := newXorWow(seed)
-	for i := n - 1; i >= 1; i-- {
-		j := rnd.intn(int32(i + 1))
-		out[i], out[j] = out[j], out[i]
+	rnd := rand.New(rand.NewPCG(uint64(seed), 0x5EED))
+	type placed struct {
+		video Video
+		at    float64
+	}
+	order := make([]placed, len(src))
+	for i, v := range src {
+		order[i] = placed{v, float64(i) + rotationSpread*rnd.Float64()}
+	}
+	sort.SliceStable(order, func(i, j int) bool { return order[i].at < order[j].at })
+	out := make([]Video, len(src))
+	for i, o := range order {
+		out[i] = o.video
 	}
 	return out
 }
 
-// Rotate shuffles the first forty entries of each list with the page's seed (HomeRecommendationPoolRotation).
+// Rotate moves videos a little around their rank with the page's seed, so a new visit shows something else and the
+// best ones still come first.
 func Rotate(p Pool, seed int64) Pool {
 	p.Subscriptions = rotate(p.Subscriptions, seed^0x5EED1234)
 	p.Discovery = rotate(p.Discovery, seed^0xD15C0A7)
