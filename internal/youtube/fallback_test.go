@@ -34,8 +34,8 @@ func TestRefusedNextLeavesThroughTheFallback(t *testing.T) {
 	if ask("next"); egress != 1 || fallback != 2 {
 		t.Fatalf("the refused egress was asked again: %d egress, %d fallback", egress, fallback)
 	}
-	if got := ask("search"); got != http.StatusForbidden || fallback != 2 {
-		t.Fatalf("search answered %d through the fallback", got)
+	if got := ask("browse"); got != http.StatusForbidden || fallback != 2 {
+		t.Fatalf("browse answered %d through the fallback", got)
 	}
 	c.nextHeld.Store(time.Now().Add(-time.Second).UnixMilli())
 	if ask("next"); egress != 3 {
@@ -43,10 +43,30 @@ func TestRefusedNextLeavesThroughTheFallback(t *testing.T) {
 	}
 }
 
+func TestRefusedSearchLeavesThroughTheFallbackAlone(t *testing.T) {
+	var egress, fallback int
+	c := &Client{http: exitAnswering(http.StatusForbidden, &egress), fallback: exitAnswering(http.StatusOK, &fallback)}
+	for range 2 {
+		res, err := c.send(context.Background(), Web, "search", nil, "")
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("got %v, %v", res, err)
+		}
+	}
+	if egress != 1 || fallback != 2 {
+		t.Fatalf("the refused egress was asked again: %d egress, %d fallback", egress, fallback)
+	}
+	if held := c.nextHeld.Load(); held != 0 {
+		t.Fatal("a refused search moved the comments too")
+	}
+	if c.Reset(); c.searchHeld.Load() != 0 {
+		t.Fatal("a new egress was not given its chance")
+	}
+}
+
 func TestNextKeepsToTheEgressWithoutAFallback(t *testing.T) {
 	var egress int
 	c := &Client{http: exitAnswering(http.StatusForbidden, &egress)}
-	c.SetNextFallback("")
+	c.SetFallback("")
 	res, err := c.send(context.Background(), Web, "next", nil, "")
 	if err != nil || res.StatusCode != http.StatusForbidden || egress != 1 {
 		t.Fatalf("got %v, %v after %d calls", res, err, egress)

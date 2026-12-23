@@ -54,9 +54,10 @@ type Client struct {
 	refused       atomic.Pointer[func()]
 	answered      atomic.Pointer[func(late bool)]
 	cut           atomic.Pointer[func(context.Context)]
-	// fallback is the second exit of /next, nextHeld when the egress gets its next chance at it, in Unix ms.
-	fallback *http.Client
-	nextHeld atomic.Int64
+	// fallback is the second exit of /next and /search; the held times say when the egress gets its next chance at
+	// each, in Unix ms.
+	fallback             *http.Client
+	nextHeld, searchHeld atomic.Int64
 }
 
 // OnRefused is OkHttpDownloader.onProviderRefusal: told of every 429 YouTube answers.
@@ -277,7 +278,7 @@ func (c *Client) call(ctx context.Context, ci ClientInfo, endpoint string, body 
 	return answer, err
 }
 
-// send posts through the egress, and a /next it refuses through the fallback exit when there is one.
+// send posts through the egress, and a /next or /search it refuses through the fallback exit when there is one.
 func (c *Client) send(ctx context.Context, ci ClientInfo, endpoint string, b []byte, visitor string) (*http.Response, error) {
 	exits := c.exits(endpoint)
 	for _, hc := range exits[:len(exits)-1] {
@@ -287,7 +288,7 @@ func (c *Client) send(ctx context.Context, ci ClientInfo, endpoint string, b []b
 		}
 		if err == nil {
 			res.Body.Close()
-			c.refusedBy(hc)
+			c.refusedBy(hc, endpoint)
 		}
 	}
 	return c.post(ctx, exits[len(exits)-1], ci, endpoint, b, visitor)
@@ -334,5 +335,6 @@ func (c *Client) Reset() int {
 	})
 	c.http.CloseIdleConnections()
 	c.nextHeld.Store(0)
+	c.searchHeld.Store(0)
 	return n
 }
