@@ -783,3 +783,7 @@ CREATE TABLE IF NOT EXISTS instance_secrets (
     value TEXT NOT NULL,
     created_at BIGINT NOT NULL
 );
+UPDATE history SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+UPDATE playlist_videos SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+UPDATE watch_later SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+UPDATE favorites SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';

@@ -65,7 +65,8 @@ func TestMigrateSkipsWhatAPeerAppliedWhileWaiting(t *testing.T) {
 }
 
 // TestMigrateRepairsIncompleteRows needs PostgreSQL (TEST_DATABASE_URL): an older base gets its missing titles, thumbnails
-// and favorite details back, complete rows stay as they are, and the indexes no query uses are gone.
+// and favorite details back, thumbnails that expire become the ones that stay, complete rows stay as they are, and the
+// indexes no query uses are gone.
 func TestMigrateRepairsIncompleteRows(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -81,7 +82,8 @@ func TestMigrateRepairsIncompleteRows(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO history (id, user_id, url, title, thumbnail, channel_name, channel_url, channel_avatar, duration, progress, watched_at) VALUES
 ('a', 'u', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', '', '', 'Channel', 'c', 'avatar', 60, 0, 1),
 ('b', 'u', 'https://www.twitch.tv/videos/1', '', '', 'Channel', 'c', 'avatar', 60, 0, 1),
-('c', 'u', 'https://www.youtube.com/watch?v=ccccccccccc', 'Kept', 'kept.jpg', 'Channel', 'c', 'avatar', 60, 0, 1);
+('c', 'u', 'https://www.youtube.com/watch?v=ccccccccccc', 'Kept', 'kept.jpg', 'Channel', 'c', 'avatar', 60, 0, 1),
+('d', 'u', 'https://www.youtube.com/watch?v=ddddddddddd', 'Dated', 'https://i.ytimg.com/vi/ddddddddddd/hq720_custom_3.jpg?sqp=a&rs=b', 'Channel', 'c', 'avatar', 60, 0, 1);
 INSERT INTO favorites (user_id, video_url, favorited_at, title, channel_name) VALUES
 ('u', 'https://www.youtube.com/watch?v=ccccccccccc', 1, '', 'Mine');
 CREATE EXTENSION pg_trgm;
@@ -98,6 +100,7 @@ UPDATE go_schema_state SET digest = 'an older schema'`); err != nil {
 		{"SELECT title || ' ' || thumbnail FROM history WHERE id = 'a'", "YouTube video aaaaaaaaaaa https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg"},
 		{"SELECT title || ' ' || thumbnail FROM history WHERE id = 'b'", " "},
 		{"SELECT title || ' ' || thumbnail FROM history WHERE id = 'c'", "Kept kept.jpg"},
+		{"SELECT thumbnail FROM history WHERE id = 'd'", "https://i.ytimg.com/vi/ddddddddddd/hq720.jpg"},
 		{"SELECT channel_name || ' ' || duration || ' ' || channel_avatar FROM favorites", "Mine 60 avatar"},
 		{"SELECT count(*)::text FROM pg_indexes WHERE indexname LIKE '%trgm%'", "0"},
 	} {

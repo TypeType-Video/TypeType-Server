@@ -78,13 +78,21 @@ func Text(v any) string {
 	return b.String()
 }
 
-// FixURL gives protocol-relative and http thumbnail URLs an https scheme, like fixThumbnailUrl.
+// datedPicture is a thumbnail its channel is trying out. Its signed link answers 404 within a day, while the plain
+// picture of the same name stays.
+var datedPicture = regexp.MustCompile(`^(https://i\d?\.ytimg\.com/vi(?:_webp)?/[\w-]+/[a-z0-9]+)_custom_\d+(\.\w+)(?:\?.*)?$`)
+
+// FixURL gives protocol-relative and http thumbnail URLs an https scheme, like fixThumbnailUrl, and swaps a picture
+// that expires for the one that stays.
 func FixURL(u string) string {
 	switch {
 	case strings.HasPrefix(u, "//"):
-		return "https:" + u
+		u = "https:" + u
 	case strings.HasPrefix(u, "http://"):
-		return "https://" + strings.TrimPrefix(u, "http://")
+		u = "https://" + strings.TrimPrefix(u, "http://")
+	}
+	if strings.Contains(u, "_custom_") {
+		return datedPicture.ReplaceAllString(u, "$1$2")
 	}
 	return u
 }
