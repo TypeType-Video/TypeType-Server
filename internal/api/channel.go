@@ -213,7 +213,7 @@ func (s *Server) cachedChannel(ctx context.Context, raw, page, sort string) (*yo
 			return nil, &extractFail{Status: http.StatusBadRequest, Message: "Invalid channel URL", bad: true}
 		case err != nil:
 			s.Log.Warn("channel", "url", raw, "err", err)
-			return nil, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Could not load this channel", Code: "error"}
+			return nil, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Could not load this channel", Code: "error", cut: errors.Is(err, youtube.ErrCut)}
 		}
 		return ch, nil
 	})

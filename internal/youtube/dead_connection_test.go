@@ -75,7 +75,7 @@ func TestCallsLeaveAConnectionWhoseTunnelIsGone(t *testing.T) {
 			return tunnelled{near, gone}, nil
 		}
 		call := func() error {
-			res, err := post(t.Context(), hc, Web, "next", []byte("{}"), "")
+			res, err := new(Client).post(t.Context(), hc, Web, "next", []byte("{}"), "")
 			if err == nil {
 				_, err = io.Copy(io.Discard, res.Body)
 				res.Body.Close()

@@ -18,6 +18,7 @@ type extractFail struct {
 	Message string `json:"message"`
 	Code    string `json:"code"`
 	bad     bool
+	cut     bool
 	cause   error
 }
 
@@ -135,6 +136,12 @@ func loadThrough[T any](s *Server, ctx context.Context, area cacheArea[T], key s
 	v, f := load(ctx)
 	if f != nil {
 		if f.bad {
+			return v, f
+		}
+		if f.cut {
+			if good, ok := lastGood[T](s, ctx, area, key); ok {
+				return good, nil
+			}
 			return v, f
 		}
 		return fallBack(s, ctx, area, key, backoff, f)

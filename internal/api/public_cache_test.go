@@ -100,3 +100,21 @@ func TestStreamCacheTTL(t *testing.T) {
 		}
 	}
 }
+
+func TestALostConnectionIsAskedAgainAtOnce(t *testing.T) {
+	s := testCacheServer(t)
+	key := publicCacheKey("test-cut", strconv.FormatInt(time.Now().UnixNano(), 10))
+	t.Cleanup(func() {
+		s.Cache.Delete(context.Background(), key)
+		s.Cache.Delete(context.Background(), key+":backoff")
+	})
+	area := cacheArea[[]string]{name: "test", admit: func([]string) admission { return valid(1) }}
+	cut := func(context.Context) ([]string, *extractFail) { return nil, &extractFail{Status: 422, Message: "Search failed", cut: true} }
+	if _, f := publicCached(s, t.Context(), area, key, cut); f == nil {
+		t.Fatal("the cut was not told")
+	}
+	v, f := publicCached(s, t.Context(), area, key, func(context.Context) ([]string, *extractFail) { return []string{"a"}, nil })
+	if f != nil || len(v) != 1 {
+		t.Fatalf("answered %v %+v, want YouTube asked again", v, f)
+	}
+}

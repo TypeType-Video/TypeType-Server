@@ -53,6 +53,7 @@ type Client struct {
 	commentTokens sync.Map
 	refused       atomic.Pointer[func()]
 	answered      atomic.Pointer[func(late bool)]
+	cut           atomic.Pointer[func(context.Context)]
 	// fallback is the second exit of /next, nextHeld when the egress gets its next chance at it, in Unix ms.
 	fallback *http.Client
 	nextHeld atomic.Int64
@@ -63,6 +64,9 @@ func (c *Client) OnRefused(f func()) { c.refused.Store(&f) }
 
 // OnAnswered is told how every call ended: late when YouTube gave no whole answer in time.
 func (c *Client) OnAnswered(f func(late bool)) { c.answered.Store(&f) }
+
+// OnCut is called before a call the network cut is sent again, so it can wait for the egress to be back.
+func (c *Client) OnCut(f func(context.Context)) { c.cut.Store(&f) }
 
 // noteAnswer leaves out the calls their own viewer gave up on.
 func (c *Client) noteAnswer(err error) {
@@ -219,6 +223,9 @@ func scanVisitor(r io.Reader) (string, string) {
 
 var ErrStatus = errors.New("innertube status")
 
+// ErrCut is a call the network lost twice, as when the egress moves: YouTube refused nothing.
+var ErrCut = errors.New("connection to YouTube lost")
+
 // contentLanguage is the interface language of the metadata requests. YouTube machine-translates video titles into
 // the language a request names, and it has no translations into Zulu, so "zu" keeps every title, description and
 // chapter as the uploader wrote it, as PipePipe's YoutubeService does. The texts YouTube writes itself come back in
@@ -274,7 +281,7 @@ func (c *Client) call(ctx context.Context, ci ClientInfo, endpoint string, body 
 func (c *Client) send(ctx context.Context, ci ClientInfo, endpoint string, b []byte, visitor string) (*http.Response, error) {
 	exits := c.exits(endpoint)
 	for _, hc := range exits[:len(exits)-1] {
-		res, err := post(ctx, hc, ci, endpoint, b, visitor)
+		res, err := c.post(ctx, hc, ci, endpoint, b, visitor)
 		if ctx.Err() != nil || err == nil && res.StatusCode != http.StatusForbidden {
 			return res, err
 		}
@@ -283,14 +290,17 @@ func (c *Client) send(ctx context.Context, ci ClientInfo, endpoint string, b []b
 			c.refusedBy(hc)
 		}
 	}
-	return post(ctx, exits[len(exits)-1], ci, endpoint, b, visitor)
+	return c.post(ctx, exits[len(exits)-1], ci, endpoint, b, visitor)
 }
 
 // post tries once more after a transport error: a single refused handshake would otherwise fail the page, and the
 // public cache then keeps refusing it for 30 seconds. Every endpoint sent through call only reads.
-func post(ctx context.Context, hc *http.Client, ci ClientInfo, endpoint string, b []byte, visitor string) (*http.Response, error) {
+func (c *Client) post(ctx context.Context, hc *http.Client, ci ClientInfo, endpoint string, b []byte, visitor string) (*http.Response, error) {
 	var err error
-	for range 2 {
+	for try := range 2 {
+		if f := c.cut.Load(); try > 0 && f != nil {
+			(*f)(ctx)
+		}
 		req, _ := http.NewRequestWithContext(ctx, "POST", "https://www.youtube.com/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", ci.UA)
@@ -304,7 +314,11 @@ func post(ctx context.Context, hc *http.Client, ci ClientInfo, endpoint string, 
 			return res, err
 		}
 	}
-	return nil, err
+	var slow net.Error
+	if errors.As(err, &slow) && slow.Timeout() {
+		return nil, err
+	}
+	return nil, fmt.Errorf("%w: %w", ErrCut, err)
 }
 
 // Reset drops the visitor id, the remembered comment tokens and the idle connections, after the egress changed.

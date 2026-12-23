@@ -147,7 +147,7 @@ func (s *Server) cachedSearch(ctx context.Context, svc int, q string, sel search
 			return page, &extractFail{Status: http.StatusBadRequest, Message: "Invalid page", bad: true}
 		case err != nil:
 			s.Log.Warn("search", "service", svc, "err", err)
-			return page, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Search failed", Code: "error"}
+			return page, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Search failed", Code: "error", cut: errors.Is(err, youtube.ErrCut)}
 		}
 		return page, nil
 	})
@@ -205,7 +205,7 @@ func (s *Server) cachedSuggestions(ctx context.Context, svc int, q string) ([]st
 		}
 		if err != nil {
 			s.Log.Warn("suggestions", "service", svc, "err", err)
-			return nil, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Suggestions failed", Code: "error"}
+			return nil, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Suggestions failed", Code: "error", cut: errors.Is(err, youtube.ErrCut)}
 		}
 		return out, nil
 	})
