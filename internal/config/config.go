@@ -1,8 +1,6 @@
 package config
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -75,11 +73,6 @@ func Load() (*Config, error) {
 	// TypetypeTokenYoutubeSessionClient on SUBTITLE_SERVICE_URL: without its own URL it is that one.
 	if strings.TrimSpace(c.YoutubeTokenURL) == "" {
 		c.YoutubeTokenURL = c.SubtitleService
-	}
-	if c.JWTSecret == "" {
-		b := make([]byte, 16)
-		rand.Read(b)
-		c.JWTSecret = hex.EncodeToString(b)
 	}
 	c.AllowedOrigins = map[string]bool{}
 	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {

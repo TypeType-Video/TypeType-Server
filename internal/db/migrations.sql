@@ -778,3 +778,8 @@ ALTER TABLE history ADD COLUMN IF NOT EXISTS published_at BIGINT NOT NULL DEFAUL
 ALTER TABLE history ADD COLUMN IF NOT EXISTS metadata_refreshed_at BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE history SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
 ALTER TABLE progress SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
+CREATE TABLE IF NOT EXISTS instance_secrets (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    created_at BIGINT NOT NULL
+);

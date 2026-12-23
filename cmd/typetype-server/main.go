@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -69,6 +70,11 @@ func run(log *slog.Logger) error {
 		return kvErr
 	}
 	defer kv.Close()
+	if cfg.JWTSecret == "" {
+		if cfg.JWTSecret, err = db.SigningSecret(ctx, pool); err != nil {
+			return fmt.Errorf("signing secret: %w", err)
+		}
+	}
 	srv := api.New(cfg, pool, kv, log)
 	handler, rt := srv.Routes()
 	written, total := rt.Written()
