@@ -94,6 +94,9 @@ func (c *Client) FetchWatch(ctx context.Context, id string) (*Watch, error) {
 		labeled := aiLabeled(n.v)
 		w.AILabel = &labeled
 	}
+	if w.Chapters == nil {
+		w.Chapters = descriptionChapters(id, w.Description, w.Duration)
+	}
 	return w, nil
 }
 
@@ -276,26 +279,7 @@ func parseNext(w *Watch, n map[string]any, now time.Time) {
 			}
 		}
 	}
-	for _, p := range List(n, "engagementPanels") {
-		panel := Obj(p, "engagementPanelSectionListRenderer")
-		if Str(panel, "panelIdentifier") != "engagement-panel-macro-markers-description-chapters" {
-			continue
-		}
-		for _, c := range List(panel, "content", "macroMarkersListRenderer", "contents") {
-			m := Obj(c, "macroMarkersListItemRenderer")
-			start, ok := Num(m, "onTap", "watchEndpoint", "startTimeSeconds")
-			title := Text(m["title"])
-			if !ok || title == "" || int64(start) > w.Duration {
-				continue
-			}
-			u := WatchURL(w.ID) + "?t=" + strconv.Itoa(int(start))
-			ch := Chapter{Title: title, StartTimeSeconds: int(start), URL: &u}
-			if prev := LastURL(List(m, "thumbnail", "thumbnails")); prev != "" {
-				ch.PreviewURL = &prev
-			}
-			w.Chapters = append(w.Chapters, ch)
-		}
-	}
+	w.Chapters = nextChapters(w, n)
 	items := List(n, "contents", "twoColumnWatchNextResults", "secondaryResults", "secondaryResults", "results")
 	for _, it := range items {
 		if l := Obj(it, "lockupViewModel"); l != nil {
