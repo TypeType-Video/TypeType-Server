@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -61,10 +62,30 @@ func TestNewExitIsJudgedByCandidatesMintedOnIt(t *testing.T) {
 	a.s.acceptance, a.s.Cfg = a, &config.Config{}
 	e := newEgressRotation(a.s)
 
-	if !e.accept(t.Context(), "bbb") {
+	if e.accept(t.Context(), "bbb") != exitAccepted {
 		t.Fatal("the new exit was refused although its third candidate passed")
 	}
 	if f.built != 3 || !slices.Equal(f.promoted, []string{"c3"}) {
 		t.Fatalf("built %d candidates and promoted %v, want c3 promoted after three", f.built, f.promoted)
+	}
+}
+
+func TestExitIsLeftOnceItsPlayerRefusesANewSession(t *testing.T) {
+	for _, c := range []struct {
+		player   error
+		canLeave bool
+		verdict  exitVerdict
+		built    int
+	}{
+		{refused("LOGIN_REQUIRED", "Sign in to confirm you're not a bot"), true, exitDead, 1},
+		{refused("LOGIN_REQUIRED", "Sign in to confirm you're not a bot"), false, exitOnHold, 4},
+		{nil, true, exitOnHold, 4},
+	} {
+		f := &fakeChecks{verdicts: []map[string]bool{{}}}
+		s, _ := healthServer(f, &webPlayer{})
+		s.acceptance.player = func(context.Context, string, string) error { return c.player }
+		if v := s.acceptance.hunt(t.Context(), "test", "bbb", refusedAt{}, 4, c.canLeave); v != c.verdict || f.built != c.built {
+			t.Errorf("player %v, canLeave %v: verdict %d after %d sessions, want %d after %d", c.player, c.canLeave, v, f.built, c.verdict, c.built)
+		}
 	}
 }

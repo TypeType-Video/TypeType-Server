@@ -25,6 +25,7 @@ type acceptance struct {
 	probe     func(ctx context.Context, videoID string, atMs int64, candidate string) bool
 	candidate func(ctx context.Context) (string, error)
 	promote   func(ctx context.Context, generation string) error
+	player    func(ctx context.Context, videoID, candidate string) error
 	health    *youtubeHealth
 	memory    *exitMemory
 	running   atomic.Bool
@@ -70,6 +71,13 @@ func (s *Server) startAcceptance() {
 	a.probe = a.accepts
 	a.candidate = func(ctx context.Context) (string, error) { return s.Sabr.Token().Candidate(ctx) }
 	a.promote = func(ctx context.Context, g string) error { return s.Sabr.Token().Promote(ctx, g) }
+	a.player = func(ctx context.Context, videoID, candidate string) error {
+		_, err := s.Sabr.Token().Fresh(ctx, videoID, candidate)
+		return err
+	}
+	if a.rotation != nil {
+		s.YT.OnCut(a.rotation.settled)
+	}
 	if v := os.Getenv("YOUTUBE_SESSION_REPLACEMENTS"); v != "" {
 		if n, ok := atoiBounded(v, 0, 60); ok {
 			a.tries = n
@@ -153,9 +161,8 @@ func (a *acceptance) passes(ctx context.Context, last string, refused refusedAt,
 	return a.probe(ctx, refused.videoID, at, candidate)
 }
 
-// recover reports whether the session was kept. An exit YouTube refuses even without a session is left at once: every
-// candidate would be refused through it. One never accepted since the server started gets fewer candidates than one
-// that worked: another exit is the likelier repair.
+// recover reports whether the session was kept. An exit never accepted since the server started gets fewer candidates
+// than one that worked: another exit is the likelier repair.
 func (a *acceptance) recover(reason, last string, refused refusedAt) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -165,15 +172,12 @@ func (a *acceptance) recover(reason, last string, refused refusedAt) bool {
 		return true
 	}
 	a.health.set(youtubeRecovering)
-	dead, moves := !a.s.exitServes(ctx, ""), a.rotation != nil && a.rotation.ready()
+	moves := a.rotation != nil && a.rotation.ready()
 	tries := a.tries
-	switch {
-	case dead && moves:
-		tries = 0
-	case dead || moves && !a.proven.Load():
+	if moves && !a.proven.Load() {
 		tries = min(tries, exitCandidates)
 	}
-	if a.hunt(ctx, reason, last, refused, tries) {
+	if a.hunt(ctx, reason, last, refused, tries, moves) == exitAccepted {
 		a.accepted()
 		return false
 	}

@@ -83,7 +83,7 @@ func TestProbeDoesNotTimeAPageTooSmall(t *testing.T) {
 func TestSlowExitIsLeftAlthoughYouTubeAcceptsIt(t *testing.T) {
 	f := &fakeChecks{verdicts: []map[string]bool{{"bbb@120000": true}}}
 	a := testAcceptance(f, "bbb")
-	e, g := testRotation(t, nil, nil, func(string) bool { return true })
+	e, g := testRotation(t, nil, nil, func(string) exitVerdict { return exitAccepted })
 	var slow atomic.Bool
 	slow.Store(true)
 	e.brisk = func(context.Context) bool {
@@ -107,7 +107,7 @@ func TestSlowExitIsLeftAlthoughYouTubeAcceptsIt(t *testing.T) {
 }
 
 func TestRotationLeavesASlowExitForTheNext(t *testing.T) {
-	e, _ := testRotation(t, []string{"slow", "fast"}, map[string]bool{"slow": true, "fast": true}, func(string) bool { return true })
+	e, _ := testRotation(t, []string{"slow", "fast"}, map[string]bool{"slow": true, "fast": true}, func(string) exitVerdict { return exitAccepted })
 	e.accepted = "slow"
 	e.brisk = func(context.Context) bool { return e.current == "fast" }
 	if !e.rotate(t.Context(), "test", "v") || e.current != "fast" {

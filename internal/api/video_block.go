@@ -58,8 +58,9 @@ func (b *blocks) put(id string, rs *youtube.Restriction) {
 // videoBlock tells a video YouTube refuses to everyone from a session YouTube refuses: nil when err is no refusal of
 // the video itself. Age, membership, privacy, payment and lives not started belong to the video. "Video unavailable"
 // is also what YouTube answers a MWEB session it no longer serves, for videos the web player still plays (#471), so
-// it counts only when the web player says the same. A bot check is never the video's. The web player goes out through
-// the same exit, so neither is believed while YouTube refuses the server.
+// it counts only when the web player says the same. A bot check is never the video's, and one asked of the web player,
+// which has no session, says nothing: the session then has to play another video. The web player goes out through the
+// same exit, so neither is believed while YouTube refuses the server.
 func (s *Server) videoBlock(ctx context.Context, id string, err error) *youtube.Restriction {
 	rs := refusalOf(err)
 	if rs == nil {
@@ -83,10 +84,13 @@ func (s *Server) videoBlock(ctx context.Context, id string, err error) *youtube.
 	if werr != nil {
 		return nil
 	}
-	if web == nil || web.Code == providerBlockedErr {
+	if web == nil {
 		s.acceptance.suspect()
 		s.blocks.put(id, nil)
 		return nil
+	}
+	if web.Code == providerBlockedErr {
+		web = rs
 	}
 	if s.exitRefuses(ctx, id, web) {
 		s.acceptance.exitRefused(id, web)

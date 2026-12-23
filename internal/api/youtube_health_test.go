@@ -21,6 +21,12 @@ func healthServer(f *fakeChecks, web *webPlayer) (*Server, *[]youtubeState) {
 	s := blockServer(web)
 	s.Log, s.refusals = slog.New(slog.NewTextHandler(io.Discard, nil)), newRefusals()
 	s.acceptance = &acceptance{s: s, tries: 1, probe: f.probe, candidate: f.candidate, promote: f.promote, lastVideo: "bbb"}
+	s.acceptance.player = func(ctx context.Context, id, _ string) error {
+		if rs, err := s.YT.Playability(ctx, id); err != nil || rs == nil {
+			return err
+		}
+		return refused("UNPLAYABLE", "Video unavailable")
+	}
 	var seen []youtubeState
 	s.acceptance.health = newYoutubeHealth(func(state youtubeState) {
 		seen = append(seen, state)
@@ -150,12 +156,12 @@ func TestAnExitNeverAcceptedGetsFewerCandidates(t *testing.T) {
 		proven bool
 		plays  string
 		want   int
-	}{{false, "bbb", exitCandidates}, {true, "bbb", 30}, {true, "", 0}} {
+	}{{false, "bbb", exitCandidates}, {true, "bbb", 30}, {true, "", 1}} {
 		f := &fakeChecks{verdicts: []map[string]bool{{}}}
 		s, _ := healthServer(f, &webPlayer{status: abroad, plays: c.plays})
 		a := s.acceptance
 		a.tries = 30
-		a.rotation, _ = testRotation(t, nil, nil, func(string) bool { return false })
+		a.rotation, _ = testRotation(t, nil, nil, func(string) exitVerdict { return exitOnHold })
 		a.proven.Store(c.proven)
 		a.recover("test", "bbb", refusedAt{})
 		if f.built != c.want {
@@ -170,7 +176,7 @@ func TestAnExitNeverAcceptedGetsFewerCandidates(t *testing.T) {
 func TestRotationStartsWithTheExitAcceptedBeforeTheRestart(t *testing.T) {
 	known := map[string]bool{"a": true, "b": true, "c": true, "d": true}
 	for range 10 {
-		e, _ := testRotation(t, []string{"a", "b", "c", "d"}, known, func(string) bool { return true })
+		e, _ := testRotation(t, []string{"a", "b", "c", "d"}, known, func(string) exitVerdict { return exitAccepted })
 		e.restore("gone")
 		e.restore("c")
 		if !e.rotate(context.Background(), "test", "v") || e.current != "c" {
@@ -199,15 +205,15 @@ func TestYoutubeStateIsAnnounced(t *testing.T) {
 	}
 }
 
-func TestAnExitRefusedWithoutASessionIsLeftAtOnce(t *testing.T) {
+func TestAnExitThatRefusesANewSessionIsLeftAtOnce(t *testing.T) {
 	f := &fakeChecks{verdicts: []map[string]bool{{}}}
 	s, _ := healthServer(f, &webPlayer{status: abroad})
-	s.acceptance.rotation, _ = testRotation(t, []string{"a"}, map[string]bool{"a": true}, func(string) bool { return true })
+	s.acceptance.rotation, _ = testRotation(t, []string{"a"}, map[string]bool{"a": true}, func(string) exitVerdict { return exitAccepted })
 
 	s.acceptance.onHold("test", refusedAt{})
 	waitIdle(t, s.acceptance)
 
-	if f.built != 0 || s.acceptance.rotation.current != "a" || s.acceptance.trouble() != youtubeOK {
+	if f.built != 1 || s.acceptance.rotation.current != "a" || s.acceptance.trouble() != youtubeOK {
 		t.Fatalf("built %d candidates, exit %q, state %s", f.built, s.acceptance.rotation.current, s.acceptance.trouble())
 	}
 }
@@ -231,5 +237,39 @@ func TestExitMemorySurvivesARestart(t *testing.T) {
 		if video, exit := (&exitMemory{db: pool}).load(ctx); video != want[0] || exit != want[1] {
 			t.Fatalf("loaded %q %q, want %v", video, exit, want)
 		}
+	}
+}
+
+const provesNoBot = `{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot"}`
+
+func TestAnExitIsJudgedByItsSessionsAndNotWithoutOne(t *testing.T) {
+	f := &fakeChecks{verdicts: []map[string]bool{{}, {}, {"bbb@120000": true}}}
+	s, seen := healthServer(f, &webPlayer{status: provesNoBot})
+	a := s.acceptance
+	a.tries = 5
+	a.player = func(context.Context, string, string) error { return nil }
+	var g *fakeGluetun
+	a.rotation, g = testRotation(t, nil, nil, func(string) exitVerdict { return exitOnHold })
+
+	a.onHold("test", refusedAt{})
+	waitIdle(t, a)
+
+	if f.built != 2 || len(g.calls) != 0 || a.trouble() != youtubeOK {
+		t.Fatalf("built %d sessions, moved %v, state %v: the exit works, only its first sessions were refused", f.built, g.calls, *seen)
+	}
+}
+
+func TestAGoneVideoIsToldAlthoughTheWebPlayerWantsAProof(t *testing.T) {
+	for _, c := range []struct {
+		other error
+		want  bool
+	}{{nil, true}, {refused("UNPLAYABLE", "Video unavailable"), false}} {
+		s, _ := healthServer(&fakeChecks{verdicts: []map[string]bool{{"bbb@120000": true}}}, &webPlayer{status: provesNoBot})
+		s.acceptance.player = func(context.Context, string, string) error { return c.other }
+		rs := s.videoBlock(t.Context(), "gone", refused("UNPLAYABLE", "Video unavailable"))
+		if (rs != nil) != c.want {
+			t.Errorf("another video answers %v: got %+v, want blocked %v", c.other, rs, c.want)
+		}
+		waitIdle(t, s.acceptance)
 	}
 }

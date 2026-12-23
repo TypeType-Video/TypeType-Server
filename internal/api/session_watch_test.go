@@ -20,7 +20,7 @@ func TestAnotherExitIsTriedWhileYoutubeStillRefuses(t *testing.T) {
 	a.health = newYoutubeHealth(nil)
 	a.health.set(youtubeBlocked)
 	a.checked = "g1"
-	a.rotation, _ = testRotation(t, nil, nil, func(string) bool { return true })
+	a.rotation, _ = testRotation(t, nil, nil, func(string) exitVerdict { return exitAccepted })
 
 	a.watchOnce()
 	waitIdle(t, a)
