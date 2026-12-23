@@ -30,7 +30,7 @@ WHERE user_id = $1 AND url = ANY($2) ORDER BY watched_at DESC, id DESC`, user, u
 				rows.Close()
 				return nil, err
 			}
-			v.ID = store.VideoID(v.URL)
+			v.ID = cmp.Or(store.VideoID(v.URL), v.URL)
 			v.Uploaded = -1
 			if published > 0 {
 				v.Uploaded, v.PublishedAt = published, &published
