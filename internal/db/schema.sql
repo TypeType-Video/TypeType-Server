@@ -261,6 +261,7 @@ CREATE TABLE IF NOT EXISTS settings (
     ambient_light_spread INT NOT NULL DEFAULT 100,
     ambient_light_blur INT NOT NULL DEFAULT 50,
     ambient_light_brightness INT NOT NULL DEFAULT 100,
+    ambient_light_subtle BOOLEAN NOT NULL DEFAULT FALSE,
     volume DOUBLE PRECISION NOT NULL DEFAULT 1.0,
     muted BOOLEAN NOT NULL DEFAULT FALSE,
     notification_popups_enabled BOOLEAN NOT NULL DEFAULT TRUE,

@@ -59,6 +59,10 @@ SettingsItem:
       minimum: 50
       maximum: 150
       default: 100
+    ambientLightSubtle:
+      type: boolean
+      default: false
+      description: Keep the ambient light to a soft glow around the player and leave the rest of the page as it is.
     muted: { type: boolean, default: false }
     notificationPopupsEnabled: { type: boolean, default: true }
     subtitlesEnabled: { type: boolean, default: false }

@@ -787,3 +787,4 @@ UPDATE history SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$'
 UPDATE playlist_videos SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
 UPDATE watch_later SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
 UPDATE favorites SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS ambient_light_subtle BOOLEAN NOT NULL DEFAULT FALSE;

@@ -1,6 +1,45 @@
 package store
 
-import "testing"
+import (
+	"context"
+	"os"
+	"reflect"
+	"testing"
+
+	"typetype.dev/server/internal/db"
+)
+
+// TestSettingsRoundTrip runs against the test database (TEST_DATABASE_URL): the columns written and the columns read
+// are two separate lists, and a value in the wrong place would show here.
+func TestSettingsRoundTrip(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	const user = "settings-round-trip"
+	t.Cleanup(func() { pool.Exec(ctx, "DELETE FROM settings WHERE user_id = $1", user) })
+	in := DefaultSettings()
+	in.AmbientLight, in.AmbientLightSubtle = true, true
+	in.AmbientLightSpread, in.AmbientLightBlur, in.AmbientLightBrightness = 40, 30, 120
+	in.Muted = true
+	saved, err := UpsertSettings(ctx, pool, user, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetSettings(ctx, pool, user)
+	if err != nil || !reflect.DeepEqual(got, saved) {
+		t.Fatalf("read back %+v, saved %+v, %v", got, saved, err)
+	}
+	if !got.AmbientLightSubtle || got.AmbientLightBrightness != 120 || !got.Muted {
+		t.Fatalf("ambient light came back as %+v", got)
+	}
+}
 
 func TestNormalizeKeepsSupportedVideoGridColumns(t *testing.T) {
 	for _, columns := range []int{0, 4, 5, 6, 7} {
