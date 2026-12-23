@@ -109,7 +109,9 @@ func TestALostConnectionIsAskedAgainAtOnce(t *testing.T) {
 		s.Cache.Delete(context.Background(), key+":backoff")
 	})
 	area := cacheArea[[]string]{name: "test", admit: func([]string) admission { return valid(1) }}
-	cut := func(context.Context) ([]string, *extractFail) { return nil, &extractFail{Status: 422, Message: "Search failed", cut: true} }
+	cut := func(context.Context) ([]string, *extractFail) {
+		return nil, &extractFail{Status: 422, Message: "Search failed", cut: true}
+	}
 	if _, f := publicCached(s, t.Context(), area, key, cut); f == nil {
 		t.Fatal("the cut was not told")
 	}
