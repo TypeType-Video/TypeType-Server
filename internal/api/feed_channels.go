@@ -23,9 +23,11 @@ const (
 )
 
 // channelVideos is the last answer of a channel tab; a failed one keeps the videos of the answer before and counts its
-// failures in a row.
+// failures in a row. next is the page after the last video; cut says the list was shortened and lost it.
 type channelVideos struct {
 	videos   []youtube.VideoItem
+	next     string
+	cut      bool
 	ok       bool
 	at       time.Time
 	refusals int
@@ -34,6 +36,8 @@ type channelVideos struct {
 type storedChannel struct {
 	At     int64               `json:"at"`
 	Videos []youtube.VideoItem `json:"videos"`
+	Next   string              `json:"next,omitempty"`
+	Cut    bool                `json:"cut,omitempty"`
 }
 
 // channelWait is how long an answer stays fresh. A tab with nothing new for a month is asked once an hour: most
@@ -122,7 +126,7 @@ func settleVideos(tab string, videos []youtube.VideoItem) {
 }
 
 func packChannel(cv channelVideos) (string, error) {
-	return pack(storedChannel{cv.at.UnixMilli(), cv.videos})
+	return pack(storedChannel{cv.at.UnixMilli(), cv.videos, cv.next, cv.cut})
 }
 
 // unpackChannel leaves out the lives of an answer too old to say they still run: the feed shows those first.
@@ -131,7 +135,7 @@ func unpackChannel(raw string) (channelVideos, bool) {
 	if !unpack(raw, &st) {
 		return channelVideos{}, false
 	}
-	cv := channelVideos{videos: st.Videos, ok: true, at: time.UnixMilli(st.At)}
+	cv := channelVideos{videos: st.Videos, next: st.Next, cut: st.Cut, ok: true, at: time.UnixMilli(st.At)}
 	if time.Since(cv.at) > feedLiveKept {
 		cv.videos = slices.DeleteFunc(cv.videos, func(v youtube.VideoItem) bool { return v.IsLive })
 	}
@@ -150,21 +154,21 @@ func (f *feeds) askChannel(url string) bool {
 		slog.Warn("subscription channels on hold", "url", url, "err", err)
 		return true
 	}
+	f.storing.Lock()
+	defer f.storing.Unlock()
+	last := f.known(url)
 	if err != nil {
-		last := f.known(url)
-		cv := channelVideos{videos: last.videos, at: time.Now(), refusals: last.refusals + 1}
+		cv := channelVideos{videos: last.videos, next: last.next, cut: last.cut, at: time.Now(), refusals: last.refusals + 1}
 		slog.Warn("subscription channel", "url", url, "refusals", cv.refusals, "err", err)
-		f.channels.Store(url, holdChannel(cv))
+		f.keep(ctx, url, cv)
 		return false
 	}
 	settleVideos(url, ch.Videos)
-	cv := channelVideos{videos: ch.Videos, ok: true, at: time.Now()}
-	f.channels.Store(url, holdChannel(cv))
-	if f.s.Cache != nil {
-		if raw, err := packChannel(cv); err == nil {
-			f.s.Cache.Set(ctx, feedChannelKey+url, raw, feedChannelKept)
-		}
+	next := ""
+	if ch.NextPage != nil {
+		next = *ch.NextPage
 	}
+	f.keep(ctx, url, refreshed(last, ch.Videos, next, f.kept(ctx)))
 	return false
 }
 
