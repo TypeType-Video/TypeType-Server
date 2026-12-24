@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS admin_settings (
     return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     return_youtube_dislike_url TEXT NULL,
     ai_labels_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    subscription_videos_per_channel INT NOT NULL DEFAULT 30,
     access_mode TEXT NOT NULL DEFAULT 'unrestricted',
     rss_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     rss_public_base_url TEXT NULL,

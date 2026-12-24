@@ -137,6 +137,7 @@ AdminSettingsItem:
     returnYoutubeDislikeEnabled: { type: boolean, default: false, description: Shows the dislike estimate of Return YouTube Dislike, which then learns the ID of each opened video from this server. }
     returnYoutubeDislikeUrl: { type: [string, 'null'], format: uri, default: null, description: Server asked for the dislike estimates in place of returnyoutubedislikeapi.com. It must answer GET /votes?videoId= the same way. }
     aiLabelsEnabled: { type: boolean, default: false, description: Keeps the IDs of the YouTube videos whose watch page carries the AI label, so users can hide them from lists. Turning it off deletes them. }
+    subscriptionVideosPerChannel: { type: integer, minimum: 30, maximum: 300, default: 30, description: Latest videos the subscription feed keeps of each YouTube channel. Each 30 more cost one request to YouTube per channel, made once in the background. }
     recommenderEnabled:
       type: boolean
       default: false
