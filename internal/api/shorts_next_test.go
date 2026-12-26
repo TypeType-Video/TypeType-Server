@@ -183,3 +183,15 @@ func TestARefusalLeavesTheShelfAsItWas(t *testing.T) {
 		t.Errorf("%d requests while YouTube refuses", n)
 	}
 }
+
+func TestBareShelvesHoldNoShort(t *testing.T) {
+	b := newShortsShelves(&Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	b.keep("wood", storedShelf{})
+	if !b.bare() {
+		t.Error("a shelf YouTube refused to fill holds nothing")
+	}
+	b.keep("chess", storedShelf{Items: []youtube.VideoItem{{URL: "https://www.youtube.com/shorts/aaaaaaaaaaa", Title: "Mate in one"}}})
+	if b.bare() {
+		t.Error("one Short is something to show")
+	}
+}

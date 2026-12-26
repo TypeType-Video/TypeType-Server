@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -66,10 +67,21 @@ func (s *Server) shortsNextRoutes(rt *Router) {
 func (s *Server) nextShorts(w http.ResponseWriter, r *http.Request, user string, req shortsRequest) {
 	page, err := s.pickNext(r, user, req)
 	if err != nil {
-		s.fail(w, r, err)
+		s.failShorts(w, r, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": page.items, "hasMore": page.more, "kept": page.kept, "preparing": page.preparing})
+}
+
+// errNoShorts tells a server YouTube refuses before it found any Short from someone who saw them all.
+var errNoShorts = errors.New("YouTube gives no Shorts and none are kept")
+
+func (s *Server) failShorts(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errNoShorts) {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "No Shorts can be reached right now", "shorts_unavailable")
+		return
+	}
+	s.fail(w, r, err)
 }
 
 type shortsPicked struct {
@@ -147,6 +159,9 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	if len(picked) < limit {
 		s.shelves.found(ctx, foundSoon)
 		out.preparing = s.shelves.busy()
+	}
+	if len(cands) == 0 && !out.preparing && s.shelves.bare() {
+		return out, errNoShorts
 	}
 	out.items, err = s.homeItems(r, user, items, false)
 	return out, err

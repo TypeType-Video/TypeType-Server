@@ -49,7 +49,7 @@ func (s *Server) pagedShorts(w http.ResponseWriter, r *http.Request, user string
 	req.given = given
 	page, err := s.pickNext(r, user, req)
 	if err != nil {
-		s.fail(w, r, err)
+		s.failShorts(w, r, err)
 		return
 	}
 	for _, v := range page.items {

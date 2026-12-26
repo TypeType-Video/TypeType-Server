@@ -100,6 +100,11 @@ func (b *shortsShelves) busy() bool {
 	return len(b.loading) > 0
 }
 
+// bare is whether no shelf holds a Short.
+func (b *shortsShelves) bare() bool {
+	return !slices.ContainsFunc(b.read.Values(), func(l shelf) bool { return len(l.shorts) > 0 })
+}
+
 func shuffledSubjects() []string {
 	out := append([]string(nil), shortsSubjects...)
 	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })

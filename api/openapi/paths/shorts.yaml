@@ -38,6 +38,7 @@ ShortsNext:
             schema: { $ref: ../components/shorts.yaml#/ShortsNextResponse }
       '400': { description: Invalid body }
       '401': { description: The instance is closed to visitors, or the token is invalid }
+      '503': { description: YouTube gives no Shorts and the server keeps none }
 ShortsTaste:
   delete:
     security: [{ bearerAuth: [] }]
