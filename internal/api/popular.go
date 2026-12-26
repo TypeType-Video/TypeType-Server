@@ -58,11 +58,6 @@ func (s *Server) popular(ctx context.Context) []youtube.VideoItem {
 	})
 }
 
-// popularShorts is the same for Shorts, for those who watch nothing with Shorts beside it yet.
-func (s *Server) popularShorts(ctx context.Context) []youtube.VideoItem {
-	return s.bySubject(ctx, "popular-shorts:v1:", s.YT.SearchShorts)
-}
-
 func (s *Server) bySubject(ctx context.Context, key string, load func(context.Context, string) ([]youtube.VideoItem, error)) []youtube.VideoItem {
 	lists := make([][]youtube.VideoItem, len(popularSubjects))
 	var wg sync.WaitGroup

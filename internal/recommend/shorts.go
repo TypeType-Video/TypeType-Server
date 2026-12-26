@@ -1,9 +1,6 @@
 package recommend
 
-import (
-	"strings"
-	"time"
-)
+import "strings"
 
 // IsShort trusts what YouTube says: a video of one minute may as well be an ordinary wide one.
 func IsShort(v Video) bool {
@@ -58,37 +55,4 @@ func DedupeShorts(cands []Tagged, followed map[string]bool) []Tagged {
 		out = append(out, t)
 	}
 	return out
-}
-
-// Debug is the shorts page breakdown the debug query asks for.
-type Debug struct {
-	ItemSources     map[string]string `json:"itemSources"`
-	SourceBreakdown map[string]int    `json:"sourceBreakdown"`
-	DiscoveryRatio  float64           `json:"discoveryRatio"`
-	TargetRatio     float64           `json:"targetDiscoveryRatio"`
-	FloorRatio      float64           `json:"discoveryFloorRatio"`
-}
-
-var sourceLabel = map[Source]string{Subscription: "subs", Trending: "trending", Theme: "theme", Exploration: "exploration"}
-
-func (pg Page) Debug() Debug {
-	d := Debug{ItemSources: map[string]string{}, SourceBreakdown: map[string]int{"subs": 0, "trending": 0, "theme": 0, "exploration": 0},
-		TargetRatio: pg.TargetRatio, FloorRatio: pg.FloorRatio}
-	for _, v := range pg.Items {
-		src, ok := pg.Sources[v.URL]
-		if !ok {
-			src = Exploration
-		}
-		d.ItemSources[v.URL] = sourceLabel[src]
-	}
-	for _, l := range d.ItemSources {
-		d.SourceBreakdown[l]++
-	}
-	d.DiscoveryRatio = float64(pg.DiscCount) / float64(max(1, len(pg.Items)))
-	return d
-}
-
-// MixShorts mixes a Shorts page, with more discovery than the home page.
-func MixShorts(pool *Pool, c Cursor, limit int, intent Intent, now time.Time) Page {
-	return mix(pool, c, limit, intent, true, now)
 }

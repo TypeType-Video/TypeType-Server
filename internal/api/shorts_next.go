@@ -1,0 +1,218 @@
+package api
+
+import (
+	"math/rand/v2"
+	"net/http"
+	"slices"
+	"time"
+
+	"typetype.dev/server/internal/httpx"
+	"typetype.dev/server/internal/recommend"
+	"typetype.dev/server/internal/store"
+	"typetype.dev/server/internal/youtube"
+)
+
+// shortPlayed is one Short as an app reports it once left. Watched counts the loops, in seconds.
+type shortPlayed struct {
+	URL        string  `json:"url"`
+	Title      string  `json:"title"`
+	ChannelURL string  `json:"channelUrl"`
+	Duration   float64 `json:"duration"`
+	Watched    float64 `json:"watched"`
+	Refused    bool    `json:"notInterested"`
+}
+
+// shortsRequest asks for what comes next. Played is what the server does not know yet; Earlier, the rest of the visit,
+// is only sent when nothing is kept, and Pending are the Shorts the app still has ahead.
+type shortsRequest struct {
+	Service int           `json:"service"`
+	Limit   int           `json:"limit"`
+	Played  []shortPlayed `json:"played"`
+	Earlier []shortPlayed `json:"earlier"`
+	Pending []string      `json:"pending"`
+	given   []string
+}
+
+const (
+	shortsPage      = 10
+	shortsPageMost  = 30
+	playedMost      = 100
+	earlierMost     = 300
+	pendingMost     = 60
+	likedSubjects   = 8
+	likedChannels   = 4
+	longestShort    = 200
+	mostLoops       = 20
+	longestTitle    = 300
+	startingHistory = 60
+	startingShare   = 0.8
+)
+
+func (s *Server) shortsNextRoutes(rt *Router) {
+	rt.Handle("POST", "/recommendations/shorts/next", func(w http.ResponseWriter, r *http.Request) {
+		user, ok := s.publicAccess(w, r)
+		if !ok {
+			return
+		}
+		var req shortsRequest
+		if !decodeOr(w, r, &req, "Invalid body") {
+			return
+		}
+		s.nextShorts(w, r, user, req)
+	})
+	rt.Handle("DELETE", "/recommendations/shorts/taste", s.authed(s.forgetShorts))
+}
+
+func (s *Server) nextShorts(w http.ResponseWriter, r *http.Request, user string, req shortsRequest) {
+	page, err := s.pickNext(r, user, req)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": page.items, "hasMore": page.more, "kept": page.kept, "preparing": page.preparing})
+}
+
+type shortsPicked struct {
+	items []youtube.VideoItem
+	// more is false once nothing is left to show, preparing when some may come soon, kept whether what was played is
+	// remembered.
+	more, preparing, kept bool
+}
+
+func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shortsPicked, error) {
+	ctx, now := r.Context(), time.Now()
+	out := shortsPicked{items: []youtube.VideoItem{}}
+	if req.Service != 0 {
+		return out, nil
+	}
+	known := user != "" && !isGuest(user)
+	if known {
+		off, err := s.shortsUnlearned(ctx, user)
+		if err != nil {
+			return out, err
+		}
+		out.kept = !off
+	}
+	profile, start := &recommend.Profile{}, func(*recommend.ShortsTaste) {}
+	if known {
+		pr, sig, err := s.recs.profile(r, user, 0)
+		if err != nil {
+			return out, err
+		}
+		profile = pr
+		if out.kept {
+			start = func(t *recommend.ShortsTaste) { startFrom(t, sig.starts, now) }
+		}
+	}
+	about := s.shelves.about(slices.Concat(playedURLs(req.Played), playedURLs(req.Earlier), req.Pending, last(req.given, pendingMost)))
+	played := watchedShorts(req.Played[:min(len(req.Played), playedMost)], about, now)
+	taste, err := recommend.NewShortsTaste(), error(nil)
+	switch {
+	case out.kept && len(played) > 0:
+		if taste, err = s.learnShorts(ctx, user, played, start, now.UnixMilli()); err != nil {
+			return out, err
+		}
+	case out.kept:
+		if taste, _ = s.shortsTaste(ctx, user); taste.Turn == 0 {
+			start(taste)
+		}
+	default:
+		for _, p := range append(watchedShorts(last(req.Earlier, earlierMost), about, now), played...) {
+			taste.Learn(p)
+		}
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = shortsPage
+	}
+	visit := recommend.ShortsVisit{First: len(req.Played)+len(req.Earlier)+len(req.Pending)+len(req.given) == 0,
+		Rand: rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))}
+	before := append(playedURLs(last(req.Played, 12)), last(req.Pending, pendingMost)...)
+	for _, u := range append(before, req.given...) {
+		visit.Served = append(visit.Served, recommend.ShortKey(u))
+		if c, ok := about[recommend.ShortKey(u)]; ok {
+			visit.Recent = append(visit.Recent, c)
+		}
+	}
+	cands, err := s.shortsCandidates(r, user, known, taste, visit.Served, now)
+	if err != nil {
+		return out, err
+	}
+	picked := recommend.PickShorts(cands, taste, profile, visit, min(limit, shortsPageMost), now)
+	items := make([]youtube.VideoItem, len(picked))
+	for i, c := range picked {
+		items[i] = c.Video
+	}
+	out.more = len(picked) > 0
+	if len(picked) < limit {
+		s.shelves.found(ctx, foundSoon)
+		out.preparing = s.shelves.busy()
+	}
+	out.items, err = s.homeItems(r, user, items, false)
+	return out, err
+}
+
+func last[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
+
+func playedURLs(played []shortPlayed) []string {
+	out := make([]string, len(played))
+	for i, p := range played {
+		out[i] = p.URL
+	}
+	return out
+}
+
+// watchedShorts trusts the shelves for what a Short is, and the app for what became of it, within what is possible.
+func watchedShorts(played []shortPlayed, about map[uint32]recommend.ShortCandidate, now time.Time) []recommend.ShortWatch {
+	out := make([]recommend.ShortWatch, 0, len(played))
+	for _, p := range played {
+		id := store.VideoID(p.URL)
+		if id == "" {
+			continue
+		}
+		w := recommend.ShortWatch{URL: p.URL, Title: string([]rune(p.Title)[:min(longestTitle, len([]rune(p.Title)))]), ChannelURL: p.ChannelURL,
+			Duration: min(max(p.Duration, 0), longestShort), Refused: p.Refused, At: now.UnixMilli()}
+		w.Watched = min(max(p.Watched, 0), w.Duration*mostLoops)
+		if c, ok := about[recommend.ShortKey(p.URL)]; ok {
+			w.Title, w.Subject = c.Video.Title, c.Subject
+			if c.Video.UploaderURL != "" {
+				w.ChannelURL = c.Video.UploaderURL
+			}
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// shortsCandidates are the Shorts of the person's own pool, then those of the subjects anyone may be shown.
+func (s *Server) shortsCandidates(r *http.Request, user string, known bool, taste *recommend.ShortsTaste, served []uint32, now time.Time) ([]recommend.ShortCandidate, error) {
+	var out []recommend.ShortCandidate
+	if known {
+		pool, err := s.recs.resolve(r, user, 0, recommend.IntentAuto, true, firstPoolWait)
+		if err != nil {
+			return nil, err
+		}
+		own := func(list []youtube.VideoItem, src recommend.Source) {
+			for i, v := range list {
+				out = append(out, recommend.NewShortCandidate(v, src, "", subjectGain(i)))
+			}
+		}
+		own(pool.Discovery, recommend.Theme)
+		own(pool.Subscriptions, recommend.Subscription)
+	}
+	seen := make(map[uint32]bool, len(taste.Seen)+len(served))
+	for _, k := range slices.Concat(taste.Seen, served) {
+		seen[k] = true
+	}
+	liked := append(taste.LikedSubjects(likedSubjects, now.UnixMilli()), taste.LikedChannels(likedChannels, now.UnixMilli())...)
+	return append(out, s.shelves.gather(r.Context(), liked, seen)...), nil
+}
+
+// startFrom gives a first idea of someone who never opened the Shorts from the videos they finished.
+func startFrom(taste *recommend.ShortsTaste, history []recommend.Watched, now time.Time) {
+	for _, h := range history[:min(len(history), startingHistory)] {
+		if h.Duration > 0 && float64(h.Position) >= startingShare*float64(h.Duration) {
+			taste.Hint(h.Title, h.ChannelURL, now.UnixMilli())
+		}
+	}
+}

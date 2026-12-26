@@ -20,7 +20,7 @@ type recRequest struct {
 
 // parseRecRequest reads the built-in mix's parameters; on the home page a recommender cursor ("rec.") left over from a
 // page the recommender no longer serves starts the built-in mix from its first page.
-func parseRecRequest(w http.ResponseWriter, r *http.Request, home bool) (recRequest, bool) {
+func parseRecRequest(w http.ResponseWriter, r *http.Request) (recRequest, bool) {
 	q := r.URL.Query()
 	req := recRequest{limit: 20, intent: recommend.ParseIntent(q.Get("intent"))}
 	if q.Has("service") {
@@ -35,7 +35,7 @@ func parseRecRequest(w http.ResponseWriter, r *http.Request, home bool) (recRequ
 		req.limit = max(1, min(n, 60))
 	}
 	raw := q.Get("cursor")
-	if home && recommender.IsCursor(raw) {
+	if recommender.IsCursor(raw) {
 		raw = ""
 	}
 	c, ok := recommend.DecodeCursor(raw)
@@ -55,7 +55,7 @@ func (s *Server) recommendationRoutes(rt *Router) {
 			}
 			return
 		}
-		req, ok := parseRecRequest(w, r, true)
+		req, ok := parseRecRequest(w, r)
 		if !ok {
 			return
 		}
@@ -83,29 +83,13 @@ func (s *Server) recommendationRoutes(rt *Router) {
 		if s.rec.home.Preparing(user) {
 			preparing = true
 		}
-		s.writeRecPage(w, r, user, page, true, nil, preparing)
+		s.writeRecPage(w, r, user, page, preparing)
 	}))
-	rt.Handle("GET", "/recommendations/shorts", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
-		req, ok := parseRecRequest(w, r, false)
-		if !ok {
-			return
-		}
-		pool, err := s.recs.resolve(r, user, req.svc, req.intent, true, firstPoolWait)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		page := recommend.MixShorts(pool, req.cursor, req.limit, req.intent, time.Now())
-		var debug any
-		if r.URL.Query().Get("debug") == "true" {
-			debug = page.Debug()
-		}
-		s.writeRecPage(w, r, user, page, false, debug, nil)
-	}))
+	rt.Handle("GET", "/recommendations/shorts", s.authed(s.pagedShorts))
 }
 
-func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user string, page recommend.Page, dropFuture bool, debug, preparing any) {
-	items, err := s.homeItems(r, user, page.Items, dropFuture)
+func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user string, page recommend.Page, preparing any) {
+	items, err := s.homeItems(r, user, page.Items, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -114,7 +98,7 @@ func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user strin
 	if page.NextCursor != "" {
 		next = &page.NextCursor
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": next, "hasMore": next != nil, "debug": debug,
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": next, "hasMore": next != nil, "debug": nil,
 		"algorithm": nil, "rows": nil, "preparing": preparing})
 }
 

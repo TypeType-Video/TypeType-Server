@@ -57,6 +57,7 @@ type Server struct {
 	homeWarm         *homeWarm
 	acceptance       *acceptance
 	recs             *recPools
+	shelves          *shortsShelves
 	rec              *recRelay
 	subs             *subtitles
 	deArrow          *dearrow
@@ -123,6 +124,7 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv.startTwitchLivePoller()
 	srv.startGuestPurge()
 	srv.recs = newRecPools(srv)
+	srv.shelves = newShortsShelves(srv)
 	srv.rec = newRecRelay(srv)
 	srv.subs = newSubtitles(srv)
 	srv.deArrow = newDeArrow(srv)
@@ -171,6 +173,7 @@ func (s *Server) Routes() (http.Handler, *Router) {
 	s.recommendationRoutes(rt)
 	s.recommenderRoutes(rt)
 	s.shortsFeedRoutes(rt)
+	s.shortsNextRoutes(rt)
 	s.subtitleRoutes(rt)
 	s.dearrowRoutes(rt)
 	s.hlsRoutes(rt)

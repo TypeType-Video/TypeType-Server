@@ -8,9 +8,6 @@ import (
 	"typetype.dev/server/internal/youtube"
 )
 
-// fewShorts is under what popular Shorts complete the list.
-const fewShorts = 100
-
 // buildShorts puts the Shorts of the followed channels first, then those YouTube shows beside the videos the home page
 // starts from.
 func (p *recPools) buildShorts(ctx context.Context, pr *recommend.Profile, sig *signals, user string, svc int, intent recommend.Intent, full bool) (recommend.Pool, time.Duration) {
@@ -47,20 +44,14 @@ func (p *recPools) buildShorts(ctx context.Context, pr *recommend.Profile, sig *
 		}
 	}
 	subs := recommend.DedupeShorts(tag(shorts, recommend.Subscription, 0), pr.Subscriptions)
-	choose := func(popular []youtube.VideoItem) []recommend.Tagged {
-		lists := [][]youtube.VideoItem{shorts, popular}
-		for _, n := range near {
-			lists = append(lists, n.Videos)
-		}
-		p.markWatched(ctx, pr, user, lists...)
-		return recommend.DedupeShorts(namedFirst(recommend.DiscoverShorts(pr, sig.history, near, popular, discoveryPerHome, time.Now()), names), pr.Subscriptions)
+	lists := [][]youtube.VideoItem{shorts}
+	for _, n := range near {
+		lists = append(lists, n.Videos)
 	}
-	disc := choose(nil)
-	if len(subs)+len(disc) < fewShorts {
-		disc = choose(p.s.popularShorts(ctx))
-	}
+	p.markWatched(ctx, pr, user, lists...)
+	disc := recommend.DedupeShorts(namedFirst(recommend.DiscoverShorts(pr, sig.history, near, nil, discoveryPerHome, time.Now()), names), pr.Subscriptions)
 	ttl := poolTTL
-	if len(subs)+len(disc) < fewShorts {
+	if len(subs)+len(disc) == 0 {
 		ttl = poorPoolTTL
 	}
 	return recommend.BuildPool(pr, subs, disc, intent, time.Now()), ttl
