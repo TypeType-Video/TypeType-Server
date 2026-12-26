@@ -1,0 +1,37 @@
+ShortsNextRequest:
+  type: object
+  properties:
+    service: { type: integer, default: 0 }
+    limit: { type: integer, description: How many Shorts to return. }
+    played:
+      type: array
+      description: The Shorts left since the last request, in order.
+      items: { $ref: '#/ShortPlayed' }
+    earlier:
+      type: array
+      description: The rest of the visit, only when the last answer said kept was false.
+      items: { $ref: '#/ShortPlayed' }
+    pending:
+      type: array
+      description: Addresses of the Shorts the app holds and has not shown yet.
+      items: { type: string }
+ShortPlayed:
+  type: object
+  required: [url]
+  properties:
+    url: { type: string }
+    title: { type: string }
+    channelUrl: { type: string }
+    duration: { type: number, description: Length in seconds. }
+    watched: { type: number, description: Seconds played, loops included. }
+    notInterested: { type: boolean }
+ShortsNextResponse:
+  type: object
+  required: [items, hasMore, preparing, kept]
+  properties:
+    items:
+      type: array
+      items: { $ref: media.yaml#/VideoItem }
+    hasMore: { type: boolean, description: False once nothing is left to show. }
+    preparing: { type: boolean, description: The page is short because more Shorts are being fetched. }
+    kept: { type: boolean, description: Whether what was played is remembered. }
