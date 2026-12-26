@@ -45,7 +45,8 @@ const (
 	subjectGap     = 1
 	subjectWindow  = 10
 	subjectMost    = 4
-	surprise       = 0.18
+	surprise       = 0.05
+	lookedAt       = 150
 	foreignMalus   = 0.5
 	followedBonus  = 0.12
 	channelWeight  = 0.6
@@ -104,11 +105,18 @@ func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit Shorts
 		}
 		kept = append(kept, c)
 	}
+	total := float64(len(kept))
+	// Each page looks at some of them only, drawn by lot: two visits differ, and what is liked still stands out, which
+	// more luck in the score would drown among hundreds of Shorts.
+	if len(kept) > lookedAt {
+		visit.Rand.Shuffle(len(kept), func(i, j int) { kept[i], kept[j] = kept[j], kept[i] })
+		kept = kept[:lookedAt]
+	}
 	at, scripts := now.UnixMilli(), scriptsOf(t)
 	pool := make([]ranked, len(kept))
 	for i, c := range kept {
 		followed := p.Subscriptions[c.Video.UploaderURL]
-		a := wordsTaste*t.wordsLiked(c.words, df, float64(len(kept)), at) + channelWeight*t.liked(t.Channels, c.Video.UploaderURL, at)
+		a := wordsTaste*t.wordsLiked(c.words, df, total, at) + channelWeight*t.liked(t.Channels, c.Video.UploaderURL, at)
 		if c.Subject != "" {
 			a += subjectWeight * t.liked(t.Subjects, c.Subject, at)
 		}
@@ -119,7 +127,7 @@ func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit Shorts
 		if foreign(c.Video.Title, scripts) {
 			s -= foreignMalus
 		}
-		// A little luck, so that two visits differ and close calls take turns.
+		// A little luck, so that close calls take turns.
 		s -= surprise * math.Log(-math.Log(clampUnit(visit.Rand.Float64())))
 		pool[i] = ranked{c, s, a, followed}
 	}

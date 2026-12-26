@@ -55,14 +55,21 @@ func (v *viewer) watch(cands []ShortCandidate, n int, liked func(subject string)
 
 func TestALikedSubjectComesBackAndARefusedOneLeaves(t *testing.T) {
 	cands := shelfOf(eightSubjects, 60)
-	v := newViewer(4)
-	v.watch(cands, 20, func(s string) bool { return s == "wood" })
-	if got := v.watch(cands, 20, func(s string) bool { return s == "wood" })["wood"]; got < 6 {
-		t.Errorf("only %d Shorts of the liked subject in 20", got)
+	wood, rest := func(s string) bool { return s == "wood" }, func(s string) bool { return s != "wood" }
+	const people = 40
+	liked, turned, refused := 0, 0, 0
+	for seed := range uint64(people) {
+		v := newViewer(seed)
+		v.watch(cands, 20, wood)
+		liked += v.watch(cands, 20, wood)["wood"]
+		v.watch(cands, 5, rest)
+		turned += v.watch(cands, 20, rest)["wood"]
+		v = newViewer(seed)
+		v.watch(cands, 20, rest)
+		refused += v.watch(cands, 20, rest)["wood"]
 	}
-	v.watch(cands, 10, func(string) bool { return false })
-	if got := v.watch(cands, 20, func(string) bool { return false })["wood"]; got > 4 {
-		t.Errorf("%d Shorts of a subject skipped every time", got)
+	if liked < 7*people || 2*turned > liked || refused > 2*people {
+		t.Errorf("out of 20: liked %d, then refused %d, refused from the start %d", liked/people, turned/people, refused/people)
 	}
 }
 

@@ -40,6 +40,16 @@ func TestWatchedShortsStayWithinWhatIsPossible(t *testing.T) {
 	}
 }
 
+func TestAShortOfUnknownLengthIsStillSeen(t *testing.T) {
+	p := played("aaaaaaaaaaa", "No length", 5)
+	p.Duration = -1
+	taste := recommend.NewShortsTaste()
+	taste.Learn(watchedShorts([]shortPlayed{p}, nil, time.Now())[0])
+	if len(taste.Seen) != 1 || taste.Turn != 0 {
+		t.Errorf("seen %d, learnt from %d", len(taste.Seen), taste.Turn)
+	}
+}
+
 func TestShelvesKeepToTheirHourAndRestAlone(t *testing.T) {
 	b := newShortsShelves(&Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	now := time.Now()

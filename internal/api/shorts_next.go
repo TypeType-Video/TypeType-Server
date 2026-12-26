@@ -188,6 +188,10 @@ func watchedShorts(played []shortPlayed, about map[uint32]recommend.ShortCandida
 		w := recommend.ShortWatch{URL: p.URL, Title: string([]rune(p.Title)[:min(longestTitle, len([]rune(p.Title)))]), ChannelURL: p.ChannelURL,
 			Duration: min(max(p.Duration, 0), longestShort), Refused: p.Refused, At: now.UnixMilli()}
 		w.Watched = min(max(p.Watched, 0), w.Duration*mostLoops)
+		if w.Duration == 0 {
+			// Its length is not known: it teaches nothing, but it was seen.
+			w.Watched = min(max(p.Watched, 0), longestShort)
+		}
 		if c, ok := about[recommend.ShortKey(p.URL)]; ok {
 			w.Title, w.Subject = c.Video.Title, c.Subject
 			if c.Video.UploaderURL != "" {
