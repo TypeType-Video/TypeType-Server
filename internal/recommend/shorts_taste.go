@@ -41,8 +41,9 @@ const (
 	// fastMost lets a subject liked for an hour go away after two or three Shorts skipped.
 	fastMost = 1.4
 	// slowMost keeps the past weeks from outweighing what is skipped now.
-	slowMost     = 3.0
-	slowHalfLife = 21 * 24 * 3600 * 1000
+	slowMost = 3.0
+	// slowHalfLife is a week: what someone watches looks like the day before, and hardly like two weeks before.
+	slowHalfLife = 7 * 24 * 3600 * 1000
 	keptWords    = 400
 	keptChannels = 200
 	keptSeen     = 4000
