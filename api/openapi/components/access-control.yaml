@@ -63,6 +63,10 @@ SettingsItem:
       type: boolean
       default: false
       description: Keep the ambient light to a soft glow around the player and leave the rest of the page as it is.
+    shortsAutoAdvance:
+      type: boolean
+      default: true
+      description: Clients go to the next Short when one ends. When false, the Short plays again.
     muted: { type: boolean, default: false }
     notificationPopupsEnabled: { type: boolean, default: true }
     subtitlesEnabled: { type: boolean, default: false }
