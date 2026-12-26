@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"net/url"
+	"time"
 )
 
 // fromShortsLockup reads the card of a Short, which never names its channel.
@@ -44,6 +45,13 @@ func (c *Client) SearchShorts(ctx context.Context, subject string) ([]VideoItem,
 	for _, sec := range List(res, "contents", "twoColumnSearchResultsRenderer", "primaryContents", "sectionListRenderer", "contents") {
 		for _, it := range List(sec, "itemSectionRenderer", "contents") {
 			out = append(out, fromShelf(List(it, "gridShelfViewModel", "contents"))...)
+			// Some subjects come as ordinary results that lead to the Shorts player.
+			if r := Obj(it, "videoRenderer"); Obj(r, "navigationEndpoint", "reelWatchEndpoint") != nil {
+				if v, ok := FromVideoRenderer(r, time.Now()); ok && v.Title != "" {
+					v.IsShortFormContent = true
+					out = append(out, v)
+				}
+			}
 		}
 	}
 	return out, nil
