@@ -264,6 +264,7 @@ CREATE TABLE IF NOT EXISTS settings (
     ambient_light_brightness INT NOT NULL DEFAULT 100,
     ambient_light_subtle BOOLEAN NOT NULL DEFAULT FALSE,
     shorts_auto_advance BOOLEAN NOT NULL DEFAULT TRUE,
+    shorts_learning BOOLEAN NOT NULL DEFAULT TRUE,
     volume DOUBLE PRECISION NOT NULL DEFAULT 1.0,
     muted BOOLEAN NOT NULL DEFAULT FALSE,
     notification_popups_enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -548,18 +549,11 @@ CREATE TABLE IF NOT EXISTS user_topic_interest (
     updated_at BIGINT NOT NULL,
     CONSTRAINT pk_user_topic_interest PRIMARY KEY (user_id, topic)
 );
-CREATE TABLE IF NOT EXISTS recommendation_events (
-    id TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS shorts_taste (
     user_id TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    video_url TEXT NULL,
-    uploader_url TEXT NULL,
-    title TEXT NULL,
-    watch_ratio DOUBLE PRECISION NULL,
-    watch_duration_ms BIGINT NULL,
-    context_key TEXT NULL,
-    occurred_at BIGINT NOT NULL,
-    CONSTRAINT pk_recommendation_events PRIMARY KEY (id)
+    taste BYTEA NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CONSTRAINT pk_shorts_taste PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS recommendation_feed_history (
     user_id TEXT NOT NULL,

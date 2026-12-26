@@ -67,6 +67,10 @@ SettingsItem:
       type: boolean
       default: true
       description: Clients go to the next Short when one ends. When false, the Short plays again.
+    shortsLearning:
+      type: boolean
+      default: true
+      description: Whether the Shorts watched and skipped shape the next ones after the visit. When false, nothing is kept.
     muted: { type: boolean, default: false }
     notificationPopupsEnabled: { type: boolean, default: true }
     subtitlesEnabled: { type: boolean, default: false }

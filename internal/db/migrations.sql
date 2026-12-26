@@ -790,3 +790,6 @@ UPDATE favorites SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS ambient_light_subtle BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS subscription_videos_per_channel INT NOT NULL DEFAULT 30;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS shorts_auto_advance BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS shorts_learning BOOLEAN NOT NULL DEFAULT TRUE;
+CREATE TABLE IF NOT EXISTS shorts_taste (user_id TEXT NOT NULL, taste BYTEA NOT NULL, updated_at BIGINT NOT NULL, CONSTRAINT pk_shorts_taste PRIMARY KEY (user_id));
+DROP TABLE IF EXISTS recommendation_events;
