@@ -68,7 +68,7 @@ func TestRemoteCommandsAreChecked(t *testing.T) {
 	pos, back, far := int64(3000), int64(-10000), int64(10_000_000)
 	ok := []remoteCommand{
 		{Kind: "play"}, {Kind: "pause"}, {Kind: "wake"}, {Kind: "seek", PositionMs: &pos}, {Kind: "skip", SkipMs: &back},
-		{Kind: "open", URL: "https://www.youtube.com/watch?v=x"}, {Kind: "key", Key: "ok"}, {Kind: "key", Key: "volume_up"}, {Kind: "key", Key: "mute"}, {Kind: "text", Text: "lofi"},
+		{Kind: "open", URL: "https://www.youtube.com/watch?v=x"}, {Kind: "open", URL: "https://www.youtube.com/watch?v=x", PositionMs: &pos}, {Kind: "key", Key: "ok"}, {Kind: "key", Key: "volume_up"}, {Kind: "key", Key: "mute"}, {Kind: "text", Text: "lofi"},
 		{Kind: "rename", Name: "  Bedroom   TV "},
 		{Kind: "queue", Video: &remoteVideo{URL: "https://www.youtube.com/watch?v=x", Title: "Long video", Thumbnail: "https://i.ytimg.com/vi/x/hq.jpg"}},
 		{Kind: "queue_next", Video: &remoteVideo{URL: "https://www.nicovideo.jp/watch/sm9"}},
@@ -79,7 +79,7 @@ func TestRemoteCommandsAreChecked(t *testing.T) {
 		}
 	}
 	bad := []remoteCommand{
-		{Kind: "reboot"}, {Kind: "seek"}, {Kind: "skip", SkipMs: &far}, {Kind: "open", URL: "javascript:alert(1)"},
+		{Kind: "reboot"}, {Kind: "seek"}, {Kind: "skip", SkipMs: &far}, {Kind: "open", URL: "javascript:alert(1)"}, {Kind: "open", URL: "https://www.youtube.com/watch?v=x", PositionMs: &back},
 		{Kind: "key", Key: "power"}, {Kind: "text", Text: strings.Repeat("a", 201)}, {Kind: "rename", Name: "   "},
 		{Kind: "queue"}, {Kind: "queue", URL: "https://www.youtube.com/watch?v=x"}, {Kind: "queue_next", Video: &remoteVideo{URL: "file:///etc/passwd"}},
 		{Kind: "queue", Video: &remoteVideo{URL: "https://www.youtube.com/watch?v=x", Thumbnail: "javascript:alert(1)"}},
@@ -191,6 +191,18 @@ func TestRemoteCommandTravelsFromPhoneToTV(t *testing.T) {
 	}
 	if got := next(); got != queued {
 		t.Fatalf("TV received %q", got)
+	}
+	for _, open := range []string{
+		`{"kind":"open","url":"https://www.youtube.com/watch?v=x"}`,
+		`{"kind":"open","positionMs":150000,"url":"https://www.youtube.com/watch?v=x"}`,
+	} {
+		post, err = http.Post(srv.URL+"/remote/devices/"+tvA+"/commands", "application/json", strings.NewReader(open))
+		if err != nil || post.StatusCode != http.StatusNoContent {
+			t.Fatalf("open: %v %v", err, post)
+		}
+		if got := next(); got != open {
+			t.Fatalf("TV received %q", got)
+		}
 	}
 	bad, _ := http.Post(srv.URL+"/remote/devices/"+tvA+"/commands", "application/json", strings.NewReader(`{"kind":"key","key":"power"}`))
 	if bad.StatusCode != http.StatusBadRequest {

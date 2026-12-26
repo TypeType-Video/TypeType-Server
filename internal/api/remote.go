@@ -90,7 +90,7 @@ func (c *remoteCommand) valid() bool {
 	case "skip":
 		return c.SkipMs != nil && *c.SkipMs >= -600_000 && *c.SkipMs <= 600_000
 	case "open":
-		return webURL(c.URL)
+		return webURL(c.URL) && (c.PositionMs == nil || *c.PositionMs >= 0)
 	case "queue", "queue_next":
 		v := c.Video
 		if v == nil || !webURL(v.URL) || (v.Thumbnail != "" && !webURL(v.Thumbnail)) {
