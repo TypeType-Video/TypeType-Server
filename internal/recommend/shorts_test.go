@@ -1,0 +1,158 @@
+package recommend
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"testing"
+	"time"
+)
+
+func shelfOf(subjects []string, each int) []ShortCandidate {
+	var out []ShortCandidate
+	for _, s := range subjects {
+		for i := range each {
+			v := Video{URL: fmt.Sprintf("https://www.youtube.com/shorts/%s%07d", (s + "____")[:4], i), Title: fmt.Sprintf("%s number%d #%s", s, i, s),
+				UploaderURL: fmt.Sprintf("%s-%d", s, i%12), IsShortFormContent: true}
+			out = append(out, NewShortCandidate(v, Exploration, s, 0.5))
+		}
+	}
+	return out
+}
+
+var eightSubjects = []string{"wood", "chess", "cats", "cars", "music", "space", "bread", "magic"}
+
+type viewer struct {
+	taste  *ShortsTaste
+	recent []ShortCandidate
+	rnd    *rand.Rand
+}
+
+func newViewer(seed uint64) *viewer {
+	return &viewer{taste: NewShortsTaste(), rnd: rand.New(rand.NewPCG(seed, 1))}
+}
+
+// watch plays n Shorts five at a time, whole when liked says so and a second otherwise, and counts them by subject.
+func (v *viewer) watch(cands []ShortCandidate, n int, liked func(subject string) bool) map[string]int {
+	got := map[string]int{}
+	for i := 0; i < n; {
+		page := PickShorts(cands, v.taste, &Profile{}, ShortsVisit{Recent: v.recent, First: len(v.recent) == 0, Rand: v.rnd}, 5, time.Now())
+		if len(page) == 0 {
+			return got
+		}
+		for _, c := range page {
+			i++
+			got[c.Subject]++
+			v.recent = append(v.recent, c)
+			w := ShortWatch{URL: c.Video.URL, Title: c.Video.Title, ChannelURL: c.Video.UploaderURL, Subject: c.Subject, Duration: 30, Watched: 1, At: time.Now().UnixMilli()}
+			if liked(c.Subject) {
+				w.Watched = 30
+			}
+			v.taste.Learn(w)
+		}
+	}
+	return got
+}
+
+func TestALikedSubjectComesBackAndARefusedOneLeaves(t *testing.T) {
+	cands := shelfOf(eightSubjects, 60)
+	v := newViewer(4)
+	v.watch(cands, 20, func(s string) bool { return s == "wood" })
+	if got := v.watch(cands, 20, func(s string) bool { return s == "wood" })["wood"]; got < 6 {
+		t.Errorf("only %d Shorts of the liked subject in 20", got)
+	}
+	v.watch(cands, 10, func(string) bool { return false })
+	if got := v.watch(cands, 20, func(string) bool { return false })["wood"]; got > 4 {
+		t.Errorf("%d Shorts of a subject skipped every time", got)
+	}
+}
+
+func TestShortsNeverComeBack(t *testing.T) {
+	cands := shelfOf(eightSubjects, 40)
+	v := newViewer(9)
+	v.watch(cands, 300, func(s string) bool { return s == "chess" })
+	seen := map[string]bool{}
+	for i, c := range v.recent {
+		if seen[c.Video.URL] {
+			t.Fatalf("%s came back", c.Video.URL)
+		}
+		seen[c.Video.URL] = true
+		if i > 0 && v.recent[i-1].Video.UploaderURL == c.Video.UploaderURL {
+			t.Errorf("the same channel twice in a row at %d", i)
+		}
+	}
+	if len(seen) < 300 {
+		t.Errorf("only %d Shorts of 320", len(seen))
+	}
+}
+
+func TestTwoVisitsDiffer(t *testing.T) {
+	cands := shelfOf(eightSubjects, 60)
+	pick := func(seed uint64) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range PickShorts(cands, NewShortsTaste(), &Profile{}, ShortsVisit{First: true, Rand: rand.New(rand.NewPCG(seed, 1))}, 30, time.Now()) {
+			out[c.Video.URL] = true
+		}
+		return out
+	}
+	common, second := 0, pick(2)
+	for u := range pick(1) {
+		if second[u] {
+			common++
+		}
+	}
+	if common > 9 {
+		t.Errorf("%d Shorts of 30 on both visits", common)
+	}
+}
+
+func TestFollowedChannelsStayFew(t *testing.T) {
+	cands := shelfOf(eightSubjects, 60)
+	p := &Profile{Subscriptions: map[string]bool{}}
+	for i := range 12 {
+		p.Subscriptions[fmt.Sprint("wood-", i)], p.Subscriptions[fmt.Sprint("cats-", i)] = true, true
+	}
+	followed := 0
+	for _, c := range PickShorts(cands, NewShortsTaste(), p, ShortsVisit{Rand: rand.New(rand.NewPCG(3, 1))}, 30, time.Now()) {
+		if p.Subscriptions[c.Video.UploaderURL] {
+			followed++
+		}
+	}
+	if followed == 0 || followed > 6 {
+		t.Errorf("%d Shorts of followed channels in 30", followed)
+	}
+}
+
+func TestWhatAViewingTells(t *testing.T) {
+	taste := NewShortsTaste()
+	like := func(duration, watched float64) float64 {
+		return taste.liking(ShortWatch{Duration: duration, Watched: watched})
+	}
+	if like(60, 60) <= like(10, 10) {
+		t.Error("a minute played whole should say more than ten seconds")
+	}
+	if like(30, 1) >= 0 || like(30, 60) <= like(30, 30)-1e-9 || like(30, 0) != 0 {
+		t.Errorf("skipped %v, played twice %v, never started %v", like(30, 1), like(30, 60), like(30, 0))
+	}
+	if taste.liking(ShortWatch{Refused: true}) > like(30, 1) {
+		t.Error("not interested should weigh more than a skip")
+	}
+}
+
+func TestAShortNeverStartedIsNotSeen(t *testing.T) {
+	taste := NewShortsTaste()
+	taste.Learn(ShortWatch{URL: "https://www.youtube.com/shorts/aaaaaaaaaaa", Duration: 30})
+	if len(taste.Seen) != 0 || taste.Turn != 0 {
+		t.Errorf("a Short that did not load was counted: %+v", taste)
+	}
+}
+
+func TestTheTasteStaysSmall(t *testing.T) {
+	taste := NewShortsTaste()
+	for i := range 6000 {
+		taste.Learn(ShortWatch{URL: fmt.Sprintf("https://www.youtube.com/shorts/%011d", i), Title: fmt.Sprintf("alpha%d beta%d gamma%d", i, i, i),
+			ChannelURL: fmt.Sprint("c", i), Subject: fmt.Sprint("s", i), Duration: 30, Watched: 30})
+	}
+	if len(taste.Words) > 500 || len(taste.Channels) > 250 || len(taste.Subjects) > 250 || len(taste.Seen) > keptSeen {
+		t.Errorf("words %d, channels %d, subjects %d, seen %d", len(taste.Words), len(taste.Channels), len(taste.Subjects), len(taste.Seen))
+	}
+}

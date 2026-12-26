@@ -118,35 +118,6 @@ func TestWatchedChannels(t *testing.T) {
 	}
 }
 
-func TestShortsNeverComeBack(t *testing.T) {
-	pool := &Pool{SourceByURL: map[string]Source{}}
-	for i := range 40 {
-		v := Video{URL: fmt.Sprint("sub", i), Title: fmt.Sprint("sub", i), UploaderURL: fmt.Sprint("c", i%9)}
-		pool.Subscriptions, pool.SourceByURL[v.URL] = append(pool.Subscriptions, v), Subscription
-	}
-	for i := range 10 {
-		v := Video{URL: fmt.Sprint("new", i), Title: fmt.Sprint("new", i), UploaderURL: fmt.Sprint("d", i)}
-		pool.Discovery, pool.SourceByURL[v.URL] = append(pool.Discovery, v), Theme
-	}
-	seen, c := map[string]bool{}, Cursor{}
-	for range 10 {
-		page := MixShorts(pool, c, 10, IntentAuto, time.Now())
-		for _, v := range page.Items {
-			if seen[v.URL] {
-				t.Fatalf("%s came back", v.URL)
-			}
-			seen[v.URL] = true
-		}
-		if page.NextCursor == "" {
-			break
-		}
-		c, _ = DecodeCursor(page.NextCursor)
-	}
-	if len(seen) < 25 {
-		t.Errorf("only %d Shorts of 50", len(seen))
-	}
-}
-
 func TestSeedsReachTheWholeHistory(t *testing.T) {
 	for _, size := range []int{36, 37, 74, 75} {
 		var history []Watched
