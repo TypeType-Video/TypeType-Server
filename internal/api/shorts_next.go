@@ -142,14 +142,12 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	before := append(playedURLs(last(req.Played, 12)), last(req.Pending, pendingMost)...)
 	for _, u := range append(before, req.given...) {
 		visit.Served = append(visit.Served, recommend.ShortKey(u))
-		if c, ok := about[recommend.ShortKey(u)]; ok {
-			visit.Recent = append(visit.Recent, c)
-		}
 	}
 	cands, err := s.shortsCandidates(r, user, known, taste, visit.Served, now)
 	if err != nil {
 		return out, err
 	}
+	visit.Recent = recentShorts(visit.Served, about, cands)
 	picked := recommend.PickShorts(cands, taste, profile, visit, min(limit, shortsPageMost), now)
 	items := make([]youtube.VideoItem, len(picked))
 	for i, c := range picked {
@@ -165,6 +163,28 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	}
 	out.items, err = s.homeItems(r, user, items, false)
 	return out, err
+}
+
+// recentShorts says what the last Shorts given were, on a shelf or in the person's own pool, which no shelf holds.
+func recentShorts(served []uint32, about map[uint32]recommend.ShortCandidate, cands []recommend.ShortCandidate) []recommend.ShortCandidate {
+	missing := map[uint32]bool{}
+	for _, k := range served {
+		if _, ok := about[k]; !ok {
+			missing[k] = true
+		}
+	}
+	for _, c := range cands {
+		if missing[c.Key] {
+			about[c.Key] = c
+		}
+	}
+	var out []recommend.ShortCandidate
+	for _, k := range served {
+		if c, ok := about[k]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func last[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }

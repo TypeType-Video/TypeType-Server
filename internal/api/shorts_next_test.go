@@ -194,6 +194,17 @@ func TestARefusalLeavesTheShelfAsItWas(t *testing.T) {
 	}
 }
 
+func TestRecentShortsAreKnownFromThePoolToo(t *testing.T) {
+	short := func(id string) recommend.ShortCandidate {
+		return recommend.NewShortCandidate(recommend.Video{URL: "https://www.youtube.com/shorts/" + id, UploaderURL: id}, recommend.Theme, "", 1)
+	}
+	shelf, pool, gone := short("aaaaaaaaaaa"), short("bbbbbbbbbbb"), short("ccccccccccc")
+	got := recentShorts([]uint32{pool.Key, gone.Key, shelf.Key}, map[uint32]recommend.ShortCandidate{shelf.Key: shelf}, []recommend.ShortCandidate{pool, short("ddddddddddd")})
+	if len(got) != 2 || got[0].Video.UploaderURL != "bbbbbbbbbbb" || got[1].Video.UploaderURL != "aaaaaaaaaaa" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestBareShelvesHoldNoShort(t *testing.T) {
 	b := newShortsShelves(&Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	b.keep("wood", storedShelf{})
