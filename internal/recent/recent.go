@@ -33,6 +33,22 @@ func (m *Memory[K, V]) Put(key K, value V) {
 	m.put(key, value)
 }
 
+// Values are the values held, without counting as a use of them.
+func (m *Memory[K, V]) Values() []V {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]V, 0, len(m.latest)+len(m.old))
+	for _, v := range m.latest {
+		out = append(out, v)
+	}
+	for k, v := range m.old {
+		if _, ok := m.latest[k]; !ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func (m *Memory[K, V]) Delete(key K) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
