@@ -73,6 +73,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request, user string
 	}
 	if saved.HideMusicOnHome != current.HideMusicOnHome {
 		s.recs.renewHome(r.Context(), user)
+		s.scheduleHomeWarm(user, true)
 	}
 	httpx.JSON(w, http.StatusOK, saved)
 }
