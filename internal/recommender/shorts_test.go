@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 type shortsService struct {
 	answer func(http.ResponseWriter, *http.Request)
+	better atomic.Bool
 	asked  atomic.Int64
 }
 
@@ -21,6 +23,10 @@ func shortsAgainst(t *testing.T, sv *shortsService) (*Shorts, *Metrics) {
 		sv.asked.Add(1)
 		if r.URL.Path != "/v1/shorts/next" {
 			t.Errorf("asked for %s", r.URL.Path)
+		}
+		if sv.better.Load() {
+			io.WriteString(w, `{"videos":[]}`)
+			return
 		}
 		sv.answer(w, r)
 	}))
@@ -82,7 +88,7 @@ func TestAServiceThatFailsIsLeftAloneThenTriedOnce(t *testing.T) {
 			if s.Resting(later) || !s.Resting(later) {
 				t.Error("one request alone should find out how it is")
 			}
-			sv.answer = says(200, `{"videos":[]}`)
+			sv.better.Store(true)
 			if _, ok := s.Next(t.Context(), ShortsRequest{}); !ok || s.Resting(time.Now()) {
 				t.Error("a service that answers again should be back at once")
 			}
@@ -121,5 +127,17 @@ func TestSomeoneWhoLeavesSaysNothingOfTheService(t *testing.T) {
 	s.Next(t.Context(), ShortsRequest{})
 	if !s.Resting(time.Now()) {
 		t.Error("leaving does not excuse the failures before it either")
+	}
+}
+
+func TestOneHiccupCountsOnceHoweverManyWait(t *testing.T) {
+	s, m := shortsAgainst(t, &shortsService{answer: func(http.ResponseWriter, *http.Request) { time.Sleep(300 * time.Millisecond) }})
+	var all sync.WaitGroup
+	for range 10 {
+		all.Go(func() { s.Next(t.Context(), ShortsRequest{}) })
+	}
+	all.Wait()
+	if s.Resting(time.Now()) || m.ShortsFallbacks.Load() != 10 {
+		t.Errorf("resting after one hiccup of %d requests", m.ShortsFallbacks.Load())
 	}
 }

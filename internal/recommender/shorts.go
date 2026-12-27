@@ -73,6 +73,7 @@ type Shorts struct {
 
 	mu       sync.Mutex
 	failures int
+	failedAt time.Time
 	restsTo  time.Time
 	trying   bool
 }
@@ -101,7 +102,7 @@ func (s *Shorts) Next(ctx context.Context, req ShortsRequest) (ShortsAnswer, boo
 	var out ShortsAnswer
 	body, err := json.Marshal(req)
 	if err != nil {
-		s.told(0, "encode")
+		s.told(started, 0, "encode")
 		return out, false
 	}
 	status, text, failure := s.client.send(ctx, http.MethodPost, "/v1/shorts/next", body, s.client.cfg.ShortsTimeout)
@@ -115,7 +116,7 @@ func (s *Shorts) Next(ctx context.Context, req ShortsRequest) (ShortsAnswer, boo
 		s.mu.Unlock()
 		return ShortsAnswer{}, false
 	}
-	s.told(status, failure)
+	s.told(started, status, failure)
 	if status != http.StatusOK || failure != "" {
 		s.metrics.ShortsFallbacks.Add(1)
 		return ShortsAnswer{}, false
@@ -125,7 +126,7 @@ func (s *Shorts) Next(ctx context.Context, req ShortsRequest) (ShortsAnswer, boo
 	return out, true
 }
 
-func (s *Shorts) told(status int, failure string) {
+func (s *Shorts) told(started time.Time, status int, failure string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.trying = false
@@ -135,8 +136,13 @@ func (s *Shorts) told(status int, failure string) {
 	case http.StatusNotFound:
 		s.failures, s.restsTo = shortsFailures, time.Now().Add(shortsUnknown)
 	default:
+		if started.Before(s.failedAt) {
+			// One hiccup fails everyone who was waiting: it counts once.
+			return
+		}
 		s.failures++
-		s.restsTo = time.Now().Add(shortsRest)
+		s.failedAt = time.Now()
+		s.restsTo = s.failedAt.Add(shortsRest)
 	}
 	if s.failures >= shortsFailures {
 		s.log.Warn("shorts recommender left alone", "status", status, "failure", failure, "until", s.restsTo)
