@@ -26,6 +26,9 @@ type Settings struct {
 	UnusedData      []string                   `json:"unusedData"`
 	ExcludedItems   []string                   `json:"excludedItems"`
 	RetentionDays   map[string]int             `json:"retentionDays"`
+	// HideMusic is the person's choice to keep music off their home. It lives with their account settings: a
+	// page is asked with it, and nothing here stores or answers it.
+	HideMusic bool `json:"-"`
 }
 
 // Normalized fills the nil lists and maps with empty ones, as the Kotlin defaults are.
@@ -42,6 +45,14 @@ func (s Settings) Normalized() Settings {
 		s.RetentionDays = map[string]int{}
 	}
 	return s
+}
+
+// pageKey tells apart the pages built for different settings.
+func (s Settings) pageKey() string {
+	if s.HideMusic {
+		return s.storedJSON() + "\x00quiet"
+	}
+	return s.storedJSON()
 }
 
 func (s Settings) storedJSON() string {

@@ -25,6 +25,7 @@ const (
 type HistoryItem struct {
 	ID, URL, Title, Thumbnail, ChannelName, ChannelURL string
 	Duration, Progress, WatchedAt                      int64
+	Music                                              bool
 }
 
 type FavoriteItem struct {

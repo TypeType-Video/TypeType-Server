@@ -153,7 +153,7 @@ func (p *PageStore) prefix(ctx context.Context, user, algorithm string, st Setti
 		gen = "0"
 	}
 	st.Enabled = true
-	sum := sha256.Sum256([]byte(st.storedJSON()))
+	sum := sha256.Sum256([]byte(st.pageKey()))
 	return "recommender:page:v1:" + user + ":" + gen + ":" + algorithm + ":" + hex.EncodeToString(sum[:8]) + ":"
 }
 

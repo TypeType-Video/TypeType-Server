@@ -44,7 +44,13 @@ func newRecRelay(s *Server) *recRelay {
 		}
 		return cfg.StreamRequestsPerMinute
 	}, cfg.StreamWallCooldown)
-	snapshots := recommender.NewSnapshots(recommender.NewHistory(s.DB, client, s.Cache, cfg), s.recSubscriptions, s.recBlocked,
+	music := func(ctx context.Context, videos []youtube.VideoItem) map[string]bool {
+		music, _ := s.musicAmong(ctx, videos)
+		return music
+	}
+	history := recommender.NewHistory(s.DB, client, s.Cache, cfg)
+	history.Music = music
+	snapshots := recommender.NewSnapshots(history, s.recSubscriptions, s.recBlocked,
 		feedback.NotForMeURLs, s.recDislikes, catalog.DataUsedBy)
 	sources := recommender.NewSources(recommender.Loaders{
 		Search: func(ctx context.Context, q string) []youtube.VideoItem {
@@ -69,6 +75,7 @@ func newRecRelay(s *Server) *recRelay {
 			return videos
 		},
 		Related: s.relatedVideos,
+		Music:   music,
 		SubscriptionFeed: func(_ context.Context, user string) []youtube.VideoItem {
 			return s.recs.subscriptionVideos(user, 1<<30, true)
 		},
@@ -82,6 +89,10 @@ func newRecRelay(s *Server) *recRelay {
 	}, s.Cache, cfg, limiter, m)
 	builder := recommender.NewBuilder(client, snapshots, sources, m)
 	home := recommender.NewHome(cfg, admin, settings, catalog, builder, recommender.NewPageStore(s.Cache, cfg), m)
+	home.HidesMusic = func(ctx context.Context, user string) bool {
+		st, err := store.GetSettings(ctx, s.DB, user)
+		return err == nil && st.HideMusicOnHome
+	}
 	if cfg.Installed() {
 		s.YT.OnRefused(func() { go limiter.Opened(context.Background(), true, true) })
 	}

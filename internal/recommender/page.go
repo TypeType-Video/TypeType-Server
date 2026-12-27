@@ -100,6 +100,9 @@ func (b *Builder) Build(ctx context.Context, req PageRequest) *Page {
 	}
 	sourcesStarted := time.Now()
 	candidates := b.sources.Fetch(ctx, req.User, sources, req.Seed)
+	if hidesMusic(snapshot) {
+		b.sources.MarkMusic(ctx, candidates)
+	}
 	rankStarted := time.Now()
 	ranked := b.rank(ctx, plan.Body, snapshot, candidates, req.Timeout)
 	if ranked == nil {

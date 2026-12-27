@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"typetype.dev/server/internal/youtube"
 )
 
 // History is RecommenderHistoryService with RecommenderUserData's queries: the watches and favorites the filter
@@ -16,6 +18,8 @@ type History struct {
 	client *Client
 	cache  Cache
 	cfg    Config
+	// Music tells which videos are music.
+	Music func(ctx context.Context, videos []youtube.VideoItem) map[string]bool
 }
 
 func NewHistory(db Querier, client *Client, cache Cache, cfg Config) *History {
@@ -50,6 +54,7 @@ func (h *History) EnsureSent(ctx context.Context, user string, timeout time.Dura
 			return "", false
 		}
 		watches = f.History(all)
+		h.markMusic(ctx, watches)
 	}
 	positions := map[string]int64{}
 	if len(watches) > 0 {
@@ -181,6 +186,9 @@ func HistoryUpload(key string, history []HistoryItem, positionsMs map[string]int
 		}
 		o["watched_at"] = it.WatchedAt
 		o["is_short"] = isShortsURL(it.URL)
+		if it.Music {
+			o["music"] = true
+		}
 		h = append(h, o)
 	}
 	fav := make([]any, 0, len(favorites))

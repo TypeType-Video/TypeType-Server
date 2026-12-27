@@ -32,6 +32,8 @@ type Home struct {
 	store    *PageStore
 	metrics  *Metrics
 	turns    chan struct{}
+	// HidesMusic is the person's choice to keep music off their home.
+	HidesMusic func(ctx context.Context, user string) bool
 
 	mu       sync.Mutex
 	building map[string]*build
@@ -60,6 +62,7 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	if err != nil || !st.Enabled {
 		return nil
 	}
+	st.HideMusic = h.HidesMusic != nil && h.HidesMusic(ctx, user)
 	algorithm := ""
 	if st.AlgorithmID != nil {
 		algorithm = *st.AlgorithmID
@@ -201,7 +204,7 @@ func (h *Home) LastTrace(ctx context.Context, user string) *Trace {
 // start builds one page per user, algorithm and settings at a time, ParallelBuilds at once for the instance; the
 // build outlives the request that started it, so the next visit finds the page.
 func (h *Home) start(req PageRequest, variant int) *build {
-	sum := sha256.Sum256([]byte(req.Settings.storedJSON()))
+	sum := sha256.Sum256([]byte(req.Settings.pageKey()))
 	key := req.User + ":" + req.AlgorithmID + ":" + hex.EncodeToString(sum[:8])
 	h.mu.Lock()
 	if b, ok := h.building[key]; ok {
