@@ -426,6 +426,9 @@ func fillFromToken(resp *streamResponse, in *sabr.Info) {
 	if resp.UploaderAvatarURL == "" {
 		resp.UploaderAvatarURL = m.ChannelAvatar
 	}
+	if resp.Category == "" {
+		resp.Category = m.Category
+	}
 	if resp.ThumbnailURL == "" {
 		resp.ThumbnailURL = m.ThumbnailURL
 	}

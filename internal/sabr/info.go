@@ -134,6 +134,7 @@ type Meta struct {
 	ViewCount     int64    `json:"viewCount"`
 	ThumbnailURL  string   `json:"thumbnailUrl"`
 	Tags          []string `json:"tags"`
+	Category      string   `json:"category"`
 	IsLive        bool     `json:"isLive"`
 	IsLiveContent bool     `json:"isLiveContent"`
 }

@@ -800,3 +800,10 @@ SELECT COALESCE(substring(url from '(?:[?&]v=|/(?:shorts|embed|live)/|youtu\.be/
 $$;
 CREATE INDEX IF NOT EXISTS idx_history_user_video_key ON history (user_id, video_key(url));
 CREATE TABLE IF NOT EXISTS shorts_seen (user_id TEXT NOT NULL, short BIGINT NOT NULL, CONSTRAINT pk_shorts_seen PRIMARY KEY (user_id, short));
+CREATE TABLE IF NOT EXISTS youtube_music_facts (
+    video_id TEXT PRIMARY KEY,
+    channel_url TEXT NOT NULL,
+    music BOOLEAN NOT NULL,
+    seen_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_youtube_music_facts_channel ON youtube_music_facts (channel_url);

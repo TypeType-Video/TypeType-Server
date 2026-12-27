@@ -69,6 +69,7 @@ func (s *Server) youtubeStreamCore(ctx context.Context, id, raw string) (*stream
 			"totalMs", time.Since(began).Milliseconds(), "watchOk", watch != nil, "infoOk", in != nil)
 		resp.SponsorBlockSegments, resp.SponsorBlockAvailable = sb.segments, sb.available
 		resp.tokenDown = tokenDown
+		s.videoOpened(ctx, &resp)
 		return &resp, nil
 	})
 }
