@@ -308,6 +308,7 @@ CREATE TABLE IF NOT EXISTS settings (
     mini_player_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hide_search_shorts BOOLEAN NOT NULL DEFAULT TRUE,
     hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE,
+    hide_music_on_home BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT pk_settings PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS allowed_channels (

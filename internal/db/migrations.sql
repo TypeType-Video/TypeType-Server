@@ -800,6 +800,7 @@ SELECT COALESCE(substring(url from '(?:[?&]v=|/(?:shorts|embed|live)/|youtu\.be/
 $$;
 CREATE INDEX IF NOT EXISTS idx_history_user_video_key ON history (user_id, video_key(url));
 CREATE TABLE IF NOT EXISTS shorts_seen (user_id TEXT NOT NULL, short BIGINT NOT NULL, CONSTRAINT pk_shorts_seen PRIMARY KEY (user_id, short));
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hide_music_on_home BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS youtube_music_facts (
     video_id TEXT PRIMARY KEY,
     channel_url TEXT NOT NULL,

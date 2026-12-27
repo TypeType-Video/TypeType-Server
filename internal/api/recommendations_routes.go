@@ -77,6 +77,14 @@ func (s *Server) recommendationRoutes(rt *Router) {
 		if c.Seed == 0 && c.SubIndex == 0 && c.DiscIndex == 0 && c.SubRun == 0 && len(c.RecentURLs) == 0 {
 			c.Seed = recommend.NewSeed()
 		}
+		if s.hidesMusic(r, user) {
+			quiet, err := s.withoutMusic(r.Context(), *pool)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			pool = &quiet
+		}
 		rotated := recommend.Rotate(*pool, c.Seed)
 		page := recommend.Mix(&rotated, c, req.limit, req.intent, time.Now())
 		var preparing any
@@ -123,6 +131,18 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 			gone[url] = true
 		} else if !gone[url] {
 			seen[url] = true
+		}
+	}
+	if s.hidesMusic(r, user) {
+		music, err := s.musicAmong(r.Context(), page.Items)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for url := range music {
+			if _, watched := seen[url]; !watched {
+				seen[url] = false
+			}
 		}
 	}
 	unseen, unseenRows := withoutWatched(page.Items, page.Rows, gone, seen)

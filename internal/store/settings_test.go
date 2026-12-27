@@ -29,6 +29,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	in.AmbientLightSpread, in.AmbientLightBlur, in.AmbientLightBrightness = 40, 30, 120
 	in.Muted = true
 	in.ShortsAutoAdvance, in.ShortsLearning = false, false
+	in.HideMusicOnHome = true
 	saved, err := UpsertSettings(ctx, pool, user, in)
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, saved) {
 		t.Fatalf("read back %+v, saved %+v, %v", got, saved, err)
 	}
-	if !got.AmbientLightSubtle || got.AmbientLightBrightness != 120 || !got.Muted || got.ShortsAutoAdvance || got.ShortsLearning {
+	if !got.AmbientLightSubtle || got.AmbientLightBrightness != 120 || !got.Muted || got.ShortsAutoAdvance || got.ShortsLearning || !got.HideMusicOnHome {
 		t.Fatalf("settings came back as %+v", got)
 	}
 }
