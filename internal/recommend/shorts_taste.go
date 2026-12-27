@@ -28,6 +28,8 @@ type ShortsTaste struct {
 	Words    map[string]weight `json:"w"`
 	Channels map[string]weight `json:"c"`
 	Subjects map[string]weight `json:"t"`
+	// Languages counts the liked titles in each language.
+	Languages map[string]int `json:"g,omitempty"`
 	// Usual is, per length, the share of a Short this person plays, as a sum and a count.
 	Usual [4][2]float64 `json:"u"`
 	Turn  int           `json:"n"`
@@ -132,6 +134,12 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 	if l := lengthOf(w.Duration); !w.Refused && w.Watched >= glance {
 		t.Usual[l][0] += min(w.Watched/w.Duration, 1)
 		t.Usual[l][1]++
+	}
+	if language := languageOf(w.Title); gain > 0 && language != "" {
+		if t.Languages == nil {
+			t.Languages = map[string]int{}
+		}
+		t.Languages[language]++
 	}
 	// A title full of words says less with each of them.
 	ws := shortWords(w.Title)

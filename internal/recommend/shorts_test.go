@@ -184,3 +184,39 @@ func TestTheHomeDoesNotFillAPage(t *testing.T) {
 		t.Errorf("%d Shorts out of 10 come from the home", home)
 	}
 }
+
+func TestALanguageNeverWatchedStaysBehind(t *testing.T) {
+	for title, want := range map[string]string{"How to cook the best rice": "en", "ISSO FOI IMPRESSIONANTE #shorts": "pt",
+		"C'est la vie dans les montagnes": "fr", "AURA FARMING": "", "#aura #farming": "", "": "", "Cómo hacer pan en casa": "es"} {
+		if got := languageOf(title); got != want {
+			t.Errorf("%q is %q, not %q", title, got, want)
+		}
+	}
+	taste := NewShortsTaste()
+	watch := func(title string, seconds float64) {
+		taste.Learn(ShortWatch{URL: "https://www.youtube.com/shorts/" + title, Title: title, Duration: 20, Watched: seconds})
+	}
+	spanish := "Esto es lo mejor de la casa"
+	for i := range languagesKnown {
+		if taste.strange(spanish) {
+			t.Errorf("nothing is known after %d", i)
+		}
+		watch(fmt.Sprintf("This is how you do the thing %d", i), 20)
+	}
+	watch(spanish, 1)
+	if !taste.strange(spanish) || taste.strange("What is this") || taste.strange("AURA FARMING") {
+		t.Error("only a language skipped or never met is strange")
+	}
+	watch(spanish, 20)
+	if taste.strange(spanish) {
+		t.Error("a Spanish title was liked")
+	}
+}
+
+func TestHashtagsAloneAreNoTitle(t *testing.T) {
+	for title, want := range map[string]bool{"#aura #farming": true, "": true, "😂 #meme": true, "😂 lol #meme": false, "手作り #wood": false} {
+		if nameless(title) != want {
+			t.Errorf("%q: %v", title, !want)
+		}
+	}
+}

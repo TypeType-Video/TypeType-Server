@@ -39,15 +39,18 @@ type ShortsVisit struct {
 }
 
 const (
-	exploreEvery   = 5
-	subsPerTen     = 1
-	channelGap     = 12
-	subjectGap     = 1
-	subjectWindow  = 10
-	subjectMost    = 4
-	surprise       = 0.05
-	lookedAt       = 150
-	foreignMalus   = 0.5
+	exploreEvery  = 5
+	subsPerTen    = 1
+	channelGap    = 12
+	subjectGap    = 1
+	subjectWindow = 10
+	subjectMost   = 4
+	surprise      = 0.05
+	lookedAt      = 150
+	foreignMalus  = 0.5
+	namelessMalus = 0.2
+	// languagesKnown is how many liked titles tell the languages of someone.
+	languagesKnown = 4
 	followedBonus  = 0.12
 	channelWeight  = 0.6
 	subjectWeight  = 0.55
@@ -132,8 +135,11 @@ func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit Shorts
 		if followed {
 			s += followedBonus
 		}
-		if foreign(c.Video.Title, scripts) {
+		if foreign(c.Video.Title, scripts) || t.strange(c.Video.Title) {
 			s -= foreignMalus
+		}
+		if nameless(c.Video.Title) {
+			s -= namelessMalus
 		}
 		// A little luck, so that close calls take turns.
 		s -= surprise * math.Log(-math.Log(clampUnit(visit.Rand.Float64())))
@@ -286,4 +292,17 @@ func foreign(title string, known map[int]bool) bool {
 		}
 	}
 	return strange*2 > letters
+}
+
+// strange is a title in a language the person never liked anything in, once theirs are known.
+func (t *ShortsTaste) strange(title string) bool {
+	known := 0
+	for _, n := range t.Languages {
+		known += n
+	}
+	if known < languagesKnown {
+		return false
+	}
+	language := languageOf(title)
+	return language != "" && t.Languages[language] == 0
 }
