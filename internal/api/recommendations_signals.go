@@ -37,6 +37,7 @@ func (p *recPools) profile(r *http.Request, user string, svc int) (*recommend.Pr
 UNION ALL (SELECT 'f', video_url FROM favorites WHERE user_id = $1 ORDER BY favorited_at DESC)
 UNION ALL SELECT 'liked channel', channel_url FROM favorites WHERE user_id = $1 AND channel_url <> ''
 UNION ALL SELECT 'd', video_url FROM disliked_videos WHERE user_id = $1
+UNION ALL SELECT 'd', video_url FROM recommender_feedback WHERE user_id = $1 AND kind = 'video' AND video_url IS NOT NULL
 UNION ALL SELECT 'disliked channel', max(channel_url) FROM history WHERE user_id = $1 AND channel_url <> ''
 AND url IN (SELECT video_url FROM disliked_videos WHERE user_id = $1) GROUP BY url
 UNION ALL SELECT 'w', url FROM watch_later WHERE user_id = $1`, user)
