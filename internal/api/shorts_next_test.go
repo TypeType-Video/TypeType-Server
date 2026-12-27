@@ -81,18 +81,25 @@ func TestShortsTasteIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	s := &Server{DB: pool}
+	s := &Server{DB: pool, Cache: testCacheServer(t).Cache}
 	const user = "shorts-taste-test"
 	defer pool.Exec(ctx, "DELETE FROM shorts_taste WHERE user_id = $1", user)
 	for i := range 3 {
 		w := watchedShorts([]shortPlayed{played(fmt.Sprintf("aaaaaaaaaa%d", i), "Hand cut joinery", 30)}, nil, time.Now())
-		if _, err := s.learnShorts(ctx, user, w, func(*recommend.ShortsTaste) {}, time.Now().UnixMilli()); err != nil {
+		if _, err := s.learnShorts(ctx, user, w, func(*recommend.ShortsTaste) {}, true, time.Now().UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	taste, ok := s.shortsTaste(ctx, user)
 	if !ok || len(taste.Seen) != 3 || len(taste.LikedSubjects(5, time.Now().UnixMilli())) == 0 {
 		t.Fatalf("not kept: %v %+v", ok, taste)
+	}
+	if len(taste.Last) != 3 {
+		t.Errorf("%d viewings kept for the recommender", len(taste.Last))
+	}
+	again := watchedShorts([]shortPlayed{played("bbbbbbbbbbb", "Hand cut joinery", 30)}, nil, time.Now())
+	if alone, err := s.learnShorts(ctx, user, again, func(*recommend.ShortsTaste) {}, false, time.Now().UnixMilli()); err != nil || len(alone.Last) != 0 {
+		t.Errorf("viewings stay without a recommender: %v, %v", alone.Last, err)
 	}
 	rt := NewRouter()
 	rt.Handle("DELETE", "/taste", func(w http.ResponseWriter, r *http.Request) { s.forgetShorts(w, r, user) })

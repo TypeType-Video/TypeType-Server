@@ -105,15 +105,17 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 		}
 		out.kept = !off
 	}
-	profile, start := &recommend.Profile{}, func(*recommend.ShortsTaste) {}
+	profile, starts, start := &recommend.Profile{}, []recommend.Watched(nil), func(*recommend.ShortsTaste) {}
+	var guide *shortsGuide
 	if known {
 		pr, sig, err := s.recs.profile(r, user, 0)
 		if err != nil {
 			return out, err
 		}
-		profile = pr
+		profile, starts = pr, sig.starts
 		if out.kept {
-			start = func(t *recommend.ShortsTaste) { startFrom(t, sig.starts, now) }
+			start = func(t *recommend.ShortsTaste) { startFrom(t, starts, now) }
+			guide = s.shortsGuide(ctx, user)
 		}
 	}
 	about := s.shelves.about(slices.Concat(playedURLs(req.Played), playedURLs(req.Earlier), req.Pending, last(req.given, pendingMost)))
@@ -121,7 +123,7 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	taste, err := recommend.NewShortsTaste(), error(nil)
 	switch {
 	case out.kept && len(played) > 0:
-		if taste, err = s.learnShorts(ctx, user, played, start, now.UnixMilli()); err != nil {
+		if taste, err = s.learnShorts(ctx, user, played, start, guide != nil, now.UnixMilli()); err != nil {
 			return out, err
 		}
 	case out.kept:
@@ -143,15 +145,36 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	for _, u := range append(before, req.given...) {
 		visit.Served = append(visit.Served, recommend.ShortKey(u))
 	}
-	cands, err := s.shortsCandidates(r, user, known, taste, visit.Served, now)
+	var wanted []string
+	if guide != nil {
+		wanted = guide.wanted(ctx)
+	}
+	if len(wanted) == 0 {
+		wanted = append(taste.LikedSubjects(likedSubjects, now.UnixMilli()), taste.LikedChannels(likedChannels, now.UnixMilli())...)
+	}
+	cands, err := s.shortsCandidates(r, user, known, wanted, taste.Seen, visit.Served)
 	if err != nil {
 		return out, err
 	}
 	visit.Recent = recentShorts(visit.Served, about, cands)
-	picked := recommend.PickShorts(cands, taste, profile, visit, min(limit, shortsPageMost), now)
-	items := make([]youtube.VideoItem, len(picked))
-	for i, c := range picked {
-		items[i] = c.Video
+	limit = min(limit, shortsPageMost)
+	var picked []recommend.ShortCandidate
+	if guide != nil {
+		picked, _ = guide.choose(r, cands, wanted, taste, profile, starts, visit, limit, now)
+		if out.items, err = s.homeItems(r, user, shortVideos(picked), false); err != nil {
+			return out, err
+		}
+		for _, c := range picked {
+			visit.Served, visit.Recent = append(visit.Served, c.Key), append(visit.Recent, c)
+		}
+	}
+	if missing := limit - len(out.items); missing > 0 {
+		own := recommend.PickShorts(cands, taste, profile, visit, missing, now)
+		items, err := s.homeItems(r, user, shortVideos(own), false)
+		if err != nil {
+			return out, err
+		}
+		picked, out.items = append(picked, own...), append(out.items, items...)
 	}
 	out.more = len(picked) > 0
 	if len(picked) < limit {
@@ -161,8 +184,7 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	if len(cands) == 0 && !out.preparing && s.shelves.bare() {
 		return out, errNoShorts
 	}
-	out.items, err = s.homeItems(r, user, items, false)
-	return out, err
+	return out, nil
 }
 
 // recentShorts says what the last Shorts given were, on a shelf or in the person's own pool, which no shelf holds.
@@ -224,7 +246,7 @@ func watchedShorts(played []shortPlayed, about map[uint32]recommend.ShortCandida
 }
 
 // shortsCandidates are the Shorts of the person's own pool, then those of the subjects anyone may be shown.
-func (s *Server) shortsCandidates(r *http.Request, user string, known bool, taste *recommend.ShortsTaste, served []uint32, now time.Time) ([]recommend.ShortCandidate, error) {
+func (s *Server) shortsCandidates(r *http.Request, user string, known bool, wanted []string, before, served []uint32) ([]recommend.ShortCandidate, error) {
 	var out []recommend.ShortCandidate
 	if known {
 		pool, err := s.recs.resolve(r, user, 0, recommend.IntentAuto, true, firstPoolWait)
@@ -239,19 +261,26 @@ func (s *Server) shortsCandidates(r *http.Request, user string, known bool, tast
 		own(pool.Discovery, recommend.Theme)
 		own(pool.Subscriptions, recommend.Subscription)
 	}
-	seen := make(map[uint32]bool, len(taste.Seen)+len(served))
-	for _, k := range slices.Concat(taste.Seen, served) {
+	seen := make(map[uint32]bool, len(before)+len(served))
+	for _, k := range slices.Concat(before, served) {
 		seen[k] = true
 	}
-	liked := append(taste.LikedSubjects(likedSubjects, now.UnixMilli()), taste.LikedChannels(likedChannels, now.UnixMilli())...)
-	return append(out, s.shelves.gather(r.Context(), liked, seen)...), nil
+	return append(out, s.shelves.gather(r.Context(), wanted, seen)...), nil
 }
 
 // startFrom gives a first idea of someone who never opened the Shorts from the videos they finished.
 func startFrom(taste *recommend.ShortsTaste, history []recommend.Watched, now time.Time) {
+	for _, h := range finishedVideos(history) {
+		taste.Hint(h.Title, h.ChannelURL, now.UnixMilli())
+	}
+}
+
+func finishedVideos(history []recommend.Watched) []recommend.Watched {
+	var out []recommend.Watched
 	for _, h := range history[:min(len(history), startingHistory)] {
 		if h.Duration > 0 && float64(h.Position) >= startingShare*float64(h.Duration) {
-			taste.Hint(h.Title, h.ChannelURL, now.UnixMilli())
+			out = append(out, h)
 		}
 	}
+	return out
 }

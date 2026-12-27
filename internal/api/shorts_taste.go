@@ -20,8 +20,9 @@ func (s *Server) shortsTaste(ctx context.Context, user string) (*recommend.Short
 	return t, true
 }
 
-// learnShorts adds viewings to the kept taste, one writer at a time: a phone and a browser may both be playing.
-func (s *Server) learnShorts(ctx context.Context, user string, played []recommend.ShortWatch, start func(*recommend.ShortsTaste), now int64) (*recommend.ShortsTaste, error) {
+// learnShorts adds viewings to the kept taste, one writer at a time: a phone and a browser may both be playing. The
+// viewings themselves stay only for a recommender that chooses from them.
+func (s *Server) learnShorts(ctx context.Context, user string, played []recommend.ShortWatch, start func(*recommend.ShortsTaste), guided bool, now int64) (*recommend.ShortsTaste, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -44,6 +45,11 @@ func (s *Server) learnShorts(ctx context.Context, user string, played []recommen
 	for _, w := range played {
 		t.Learn(w)
 	}
+	if guided {
+		t.Keep(played)
+	} else {
+		t.Last = nil
+	}
 	packed, err := pack(t)
 	if err != nil {
 		return nil, err
@@ -60,6 +66,7 @@ func (s *Server) forgetShorts(w http.ResponseWriter, r *http.Request, user strin
 		s.fail(w, r, err)
 		return
 	}
+	s.Cache.Delete(r.Context(), wantedKey(user))
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -85,25 +85,33 @@ func PickShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit Shorts
 	return out
 }
 
-func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit ShortsVisit, now time.Time) []ranked {
-	skip := make(map[uint32]bool, len(t.Seen)+len(visit.Served))
+// EligibleShorts leaves out what the person has seen or blocked, and what the visit was just given.
+func EligibleShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, served []uint32) []ShortCandidate {
+	skip := make(map[uint32]bool, len(t.Seen)+len(served))
 	for _, k := range t.Seen {
 		skip[k] = true
 	}
-	for _, k := range visit.Served {
+	for _, k := range served {
 		skip[k] = true
 	}
-	df := map[string]float64{}
 	kept := make([]ShortCandidate, 0, len(cands))
 	for _, c := range cands {
 		if skip[c.Key] || p.drops(c.Video) {
 			continue
 		}
 		skip[c.Key] = true
+		kept = append(kept, c)
+	}
+	return kept
+}
+
+func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit ShortsVisit, now time.Time) []ranked {
+	kept := EligibleShorts(cands, t, p, visit.Served)
+	df := map[string]float64{}
+	for _, c := range kept {
 		for _, w := range c.words {
 			df[w]++
 		}
-		kept = append(kept, c)
 	}
 	total := float64(len(kept))
 	// Each page looks at some of them only, drawn by lot: two visits differ, and what is liked still stands out, which

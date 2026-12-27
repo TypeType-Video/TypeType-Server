@@ -26,6 +26,7 @@ type recRelay struct {
 	home      *recommender.Home
 	limiter   *recommender.Limiter
 	metrics   *recommender.Metrics
+	shorts    *recommender.Shorts
 }
 
 func newRecRelay(s *Server) *recRelay {
@@ -84,7 +85,7 @@ func newRecRelay(s *Server) *recRelay {
 		s.YT.OnRefused(func() { go limiter.Opened(context.Background(), true, true) })
 	}
 	return &recRelay{cfg: cfg, client: client, catalog: catalog, settings: settings, feedback: feedback, snapshots: snapshots,
-		home: home, limiter: limiter, metrics: m}
+		home: home, limiter: limiter, metrics: m, shorts: recommender.NewShorts(client, m, s.Log)}
 }
 
 // streamOpened is StreamRequestWatch.opened: with the recommender installed, every video opened at YouTube counts

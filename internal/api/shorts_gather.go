@@ -73,6 +73,21 @@ func (b *shortsShelves) gather(ctx context.Context, liked []string, seen map[uin
 	return out
 }
 
+// atHand are the subjects read lately that a page did not draw: nothing is asked for them.
+func (b *shortsShelves) atHand(drawn []recommend.ShortCandidate) []recommend.ShortCandidate {
+	there := map[string]bool{}
+	for _, c := range drawn {
+		there[c.Subject] = true
+	}
+	var out []recommend.ShortCandidate
+	for _, name := range shortsSubjects {
+		if l, ok := b.read.Get(name); ok && !there[name] {
+			out = append(out, l.shorts...)
+		}
+	}
+	return out
+}
+
 // about finds what the shelves in memory say of these Shorts, by key. The subject matters most: the app does not know it.
 func (b *shortsShelves) about(urls []string) map[uint32]recommend.ShortCandidate {
 	wanted := map[uint32]bool{}

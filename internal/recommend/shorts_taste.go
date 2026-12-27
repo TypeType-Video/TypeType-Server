@@ -32,6 +32,20 @@ type ShortsTaste struct {
 	Usual [4][2]float64 `json:"u"`
 	Turn  int           `json:"n"`
 	Seen  []uint32      `json:"v"`
+	// Last are the viewings themselves, kept only for the recommender to choose from.
+	Last []KeptWatch `json:"l,omitempty"`
+}
+
+// KeptWatch is a viewing without its address: its key is enough to leave out what the person excluded.
+type KeptWatch struct {
+	Key      uint32  `json:"k"`
+	Title    string  `json:"t"`
+	Channel  string  `json:"c"`
+	Subject  string  `json:"s,omitempty"`
+	Duration float64 `json:"d"`
+	Watched  float64 `json:"w"`
+	Refused  bool    `json:"r,omitempty"`
+	At       int64   `json:"a"`
 }
 
 const (
@@ -47,6 +61,8 @@ const (
 	keptWords    = 400
 	keptChannels = 200
 	keptSeen     = 4000
+	keptLast     = 300
+	keptTitle    = 120
 	titleWords   = 10
 	usualPrior   = 6
 )
@@ -130,6 +146,19 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 	trim(t.Words, keptWords)
 	trim(t.Channels, keptChannels)
 	trim(t.Subjects, keptChannels)
+}
+
+// Keep adds viewings to the last ones, the oldest leaving first.
+func (t *ShortsTaste) Keep(watches []ShortWatch) {
+	for _, w := range watches {
+		if w.Duration <= 0 || w.Watched <= 0 && !w.Refused {
+			continue
+		}
+		title := []rune(w.Title)
+		t.Last = append(t.Last, KeptWatch{Key: ShortKey(w.URL), Title: string(title[:min(len(title), keptTitle)]), Channel: w.ChannelURL,
+			Subject: w.Subject, Duration: math.Round(w.Duration*10) / 10, Watched: math.Round(w.Watched*10) / 10, Refused: w.Refused, At: w.At})
+	}
+	t.Last = append([]KeptWatch(nil), last(t.Last, keptLast)...)
 }
 
 // hint is what a finished video says of the Shorts someone may like: little, since both tastes differ.
