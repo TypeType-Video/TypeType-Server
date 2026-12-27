@@ -163,3 +163,24 @@ func TestTheTasteStaysSmall(t *testing.T) {
 		t.Errorf("words %d, channels %d, subjects %d, seen %d", len(taste.Words), len(taste.Channels), len(taste.Subjects), len(taste.Seen))
 	}
 }
+
+func TestTheHomeDoesNotFillAPage(t *testing.T) {
+	cands := shelfOf(eightSubjects, 20)
+	for i := range 40 {
+		cands = append(cands, NewShortCandidate(Video{URL: fmt.Sprintf("https://www.youtube.com/shorts/h%010d", i), Title: fmt.Sprintf("bread%d baking", i),
+			UploaderURL: fmt.Sprint("home", i)}, Theme, "", 1))
+	}
+	taste := NewShortsTaste()
+	for range 10 {
+		taste.Hint("bread baking", "", time.Now().UnixMilli())
+	}
+	home := 0
+	for _, c := range PickShorts(cands, taste, &Profile{}, ShortsVisit{First: true, Rand: rand.New(rand.NewPCG(3, 1))}, 10, time.Now()) {
+		if c.Source == Theme {
+			home++
+		}
+	}
+	if home == 0 || home > subjectMost {
+		t.Errorf("%d Shorts out of 10 come from the home", home)
+	}
+}

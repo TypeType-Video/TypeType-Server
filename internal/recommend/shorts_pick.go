@@ -40,7 +40,7 @@ type ShortsVisit struct {
 
 const (
 	exploreEvery   = 5
-	subsPerTen     = 2
+	subsPerTen     = 1
 	channelGap     = 12
 	subjectGap     = 1
 	subjectWindow  = 10
@@ -187,6 +187,15 @@ func choose(pool []ranked, recent []ShortCandidate, p *Profile, explore bool) in
 
 func last[T any](s []T, n int) []T { return s[max(0, len(s)-n):] }
 
+// kind is what keeps Shorts apart. Those the videos of the home suggest all come from the same few interests, and no
+// subject says so.
+func (c ShortCandidate) kind() string {
+	if c.Subject == "" && c.Source == Theme {
+		return "home"
+	}
+	return c.Subject
+}
+
 // near tells whether a Short looks too much like those just before it.
 func near(recent []ShortCandidate, c ShortCandidate, strict int) bool {
 	if strict == 0 {
@@ -206,17 +215,18 @@ func near(recent []ShortCandidate, c ShortCandidate, strict int) bool {
 			return true
 		}
 	}
-	if strict < 2 || c.Subject == "" {
+	kind := c.kind()
+	if strict < 2 || kind == "" {
 		return false
 	}
 	for _, r := range last(recent, subjectGap) {
-		if r.Subject == c.Subject {
+		if r.kind() == kind {
 			return true
 		}
 	}
 	same := 0
 	for _, r := range last(recent, subjectWindow-1) {
-		if r.Subject == c.Subject {
+		if r.kind() == kind {
 			same++
 		}
 	}
