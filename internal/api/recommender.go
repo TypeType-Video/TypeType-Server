@@ -53,7 +53,7 @@ func (s *Server) recommenderAdminRoutes(rt *Router) {
 			"defaultAlgorithm": nil, "pagesBuilt": 0, "pagesFromCache": 0, "fallbacks": 0, "averageBuildMs": 0, "averageRecommenderMs": 0,
 			"averageSourcesMs": 0, "buildMsTotal": 0, "recommenderMsTotal": 0, "sourcesMsTotal": 0, "sourceRequests": 0, "sourceCacheHits": 0,
 			"streamRequests": 0, "streamRequestsRefused": 0, "streamRequestsThisMinute": 0, "streamRequestsPaused": false,
-			"streamRequestsPerMinuteLimit": 15, "requestTimeoutMs": 2500})
+			"streamRequestsPerMinuteLimit": 15, "requestTimeoutMs": 2500, "shortsPages": 0, "shortsFallbacks": 0, "averageShortsMs": 0})
 	}))
 	rt.Handle("GET", "/admin/recommender/feedback", s.adminOnly(func(w http.ResponseWriter, r *http.Request, _ string) {
 		ctx := r.Context()

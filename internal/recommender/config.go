@@ -18,6 +18,7 @@ type Config struct {
 	InternalToken           string
 	RequestTimeout          time.Duration
 	PageDeadline            time.Duration
+	ShortsTimeout           time.Duration
 	ParallelBuilds          int
 	StreamRequestsPerMinute int
 	StreamWallCooldown      time.Duration
@@ -43,6 +44,7 @@ func FromEnvironment() Config {
 		InternalToken:           config.Secret("RECOMMENDER_INTERNAL_TOKEN"),
 		RequestTimeout:          millis("RECOMMENDER_REQUEST_TIMEOUT_MS", 2_500),
 		PageDeadline:            millis("RECOMMENDER_PAGE_DEADLINE_MS", 4_000),
+		ShortsTimeout:           millis("RECOMMENDER_SHORTS_TIMEOUT_MS", 150),
 		ParallelBuilds:          min(max(int(number("RECOMMENDER_PARALLEL_BUILDS", 3)), 1), 64),
 		StreamRequestsPerMinute: int(number("RECOMMENDER_STREAM_REQUESTS_PER_MINUTE", 15)),
 		StreamWallCooldown:      seconds("RECOMMENDER_STREAM_WALL_COOLDOWN_SECONDS", 900),

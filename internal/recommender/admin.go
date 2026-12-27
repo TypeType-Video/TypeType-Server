@@ -29,6 +29,7 @@ func Status(ctx context.Context, cfg Config, admin Admin, client *Client, catalo
 		}
 		return 0
 	}
+	shorts := m.ShortsPages.Load()
 	limit := cfg.StreamRequestsPerMinute
 	if admin.StreamRequestsPerMinute > 0 {
 		limit = admin.StreamRequestsPerMinute
@@ -48,5 +49,6 @@ func Status(ctx context.Context, cfg Config, admin Admin, client *Client, catalo
 		"streamRequests": m.StreamRequests.Load(), "streamRequestsRefused": m.StreamRequestsRefused.Load(),
 		"streamRequestsThisMinute": limiter.UsedThisMinute(ctx), "streamRequestsPaused": limiter.Walled(ctx),
 		"streamRequestsPerMinuteLimit": limit, "requestTimeoutMs": timeout,
+		"shortsPages": shorts, "shortsFallbacks": m.ShortsFallbacks.Load(), "averageShortsMs": m.ShortsMillis.Load() / max(shorts, 1),
 	}
 }

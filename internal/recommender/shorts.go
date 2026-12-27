@@ -1,0 +1,144 @@
+package recommender
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// ShortsRequest is what the service needs to choose the next Shorts: contract_shorts.py describes each field.
+type ShortsRequest struct {
+	Now        int64           `json:"now"`
+	Seed       int64           `json:"seed"`
+	Limit      int             `json:"limit"`
+	Watches    []ShortWatch    `json:"watches"`
+	Finished   []FinishedVideo `json:"finished"`
+	Recent     []Short         `json:"recent"`
+	Candidates []Short         `json:"candidates"`
+	Interests  []string        `json:"interests"`
+	Hidden     []string        `json:"hidden"`
+}
+
+type ShortWatch struct {
+	Title      string  `json:"title"`
+	ChannelURL string  `json:"channel_url"`
+	Subject    string  `json:"subject,omitempty"`
+	Duration   float64 `json:"duration_s"`
+	Watched    float64 `json:"watched_s"`
+	Refused    bool    `json:"refused,omitempty"`
+	At         int64   `json:"at"`
+}
+
+type FinishedVideo struct {
+	Title      string `json:"title"`
+	ChannelURL string `json:"channel_url"`
+}
+
+type Short struct {
+	URL        string  `json:"url"`
+	Title      string  `json:"title"`
+	ChannelURL string  `json:"channel_url"`
+	Subject    string  `json:"subject,omitempty"`
+	Gain       float64 `json:"gain"`
+	Views      int64   `json:"views"`
+	Uploaded   int64   `json:"uploaded"`
+	Followed   bool    `json:"followed,omitempty"`
+}
+
+// ShortsAnswer names Shorts among the candidates, and what to have at hand for the next request.
+type ShortsAnswer struct {
+	Videos []struct {
+		URL string `json:"url"`
+	} `json:"videos"`
+	Subjects []string `json:"subjects"`
+	Channels []string `json:"channels"`
+}
+
+const (
+	shortsFailures = 3
+	shortsRest     = time.Minute
+	// shortsUnknown is how long a service from before the Shorts is left alone.
+	shortsUnknown = 10 * time.Minute
+)
+
+// Shorts asks the service for the next Shorts while someone scrolls: it waits very little, and stops asking a service
+// that does not answer.
+type Shorts struct {
+	client  *Client
+	metrics *Metrics
+	log     *slog.Logger
+
+	mu       sync.Mutex
+	failures int
+	restsTo  time.Time
+	trying   bool
+}
+
+func NewShorts(client *Client, m *Metrics, log *slog.Logger) *Shorts {
+	return &Shorts{client: client, metrics: m, log: log}
+}
+
+// Resting tells whether the service is left alone; when its rest is over, one request alone finds out how it is.
+func (s *Shorts) Resting(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failures < shortsFailures {
+		return false
+	}
+	if now.Before(s.restsTo) || s.trying {
+		return true
+	}
+	s.trying = true
+	return false
+}
+
+// Next is false when the service did not choose: too slow, down, or too old.
+func (s *Shorts) Next(ctx context.Context, req ShortsRequest) (ShortsAnswer, bool) {
+	started := time.Now()
+	var out ShortsAnswer
+	body, err := json.Marshal(req)
+	if err != nil {
+		s.told(0, "encode")
+		return out, false
+	}
+	status, text, failure := s.client.send(ctx, http.MethodPost, "/v1/shorts/next", body, s.client.cfg.ShortsTimeout)
+	if failure == "" && status == http.StatusOK && json.Unmarshal(text, &out) != nil {
+		status, failure = 0, "invalid JSON"
+	}
+	if ctx.Err() != nil {
+		// The person left: that says nothing of the service.
+		s.mu.Lock()
+		s.trying = false
+		s.mu.Unlock()
+		return ShortsAnswer{}, false
+	}
+	s.told(status, failure)
+	if status != http.StatusOK || failure != "" {
+		s.metrics.ShortsFallbacks.Add(1)
+		return ShortsAnswer{}, false
+	}
+	s.metrics.ShortsPages.Add(1)
+	s.metrics.ShortsMillis.Add(time.Since(started).Milliseconds())
+	return out, true
+}
+
+func (s *Shorts) told(status int, failure string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.trying = false
+	switch status {
+	case http.StatusOK:
+		s.failures = 0
+	case http.StatusNotFound:
+		s.failures, s.restsTo = shortsFailures, time.Now().Add(shortsUnknown)
+	default:
+		s.failures++
+		s.restsTo = time.Now().Add(shortsRest)
+	}
+	if s.failures >= shortsFailures {
+		s.log.Warn("shorts recommender left alone", "status", status, "failure", failure, "until", s.restsTo)
+	}
+}

@@ -168,6 +168,12 @@ RecommenderAdminStatus:
       description: YouTube refused a video lately; the recommender asks for none until the pause is over.
     streamRequestsPerMinuteLimit: { type: integer }
     requestTimeoutMs: { type: integer, format: int64 }
+    shortsPages: { type: integer, format: int64, description: Pages of Shorts the recommender chose. }
+    shortsFallbacks:
+      type: integer
+      format: int64
+      description: Pages of Shorts it was asked for and did not choose in time; the server chose them.
+    averageShortsMs: { type: integer, format: int64, description: "How long it took to choose a page of Shorts." }
 RecommenderAdminFeedback:
   type: object
   required: [usersEnabled, usersByAlgorithm, verdicts, comments]
