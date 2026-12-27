@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"sort"
 	"strconv"
@@ -106,8 +105,28 @@ func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user strin
 // writeRecommenderPage answers with a page of the external recommender, through the same filters, keeping in each
 // row only the videos left on this page.
 func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, user string, page *recommender.HomePage) {
-	unseen, unseenRows := withoutWatched(page.Items, page.Rows, s.watchedAfter(r.Context(), user, page.BuiltAt))
-	items, err := s.homeItems(r, user, unseen, false)
+	never, err := s.neverAgain(r.Context(), user, page.Items)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	gone, seen := map[string]bool{}, map[string]bool{}
+	for url, refused := range never {
+		if refused {
+			gone[url] = true
+		} else {
+			seen[url] = false
+		}
+	}
+	for url, finished := range s.watchedAfter(r.Context(), user, page.BuiltAt) {
+		if finished {
+			gone[url] = true
+		} else if !gone[url] {
+			seen[url] = true
+		}
+	}
+	unseen, unseenRows := withoutWatched(page.Items, page.Rows, gone, seen)
+	items, err := s.allowedItems(r, user, unseen, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -137,14 +156,18 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 		"algorithm": page.Algorithm, "rows": rows, "preparing": nil})
 }
 
-// homeItems drops blocked, refused and not allowed videos, and those outside the focus; studied channels come first.
+// homeItems are the allowed videos the person has neither watched nor refused.
 func (s *Server) homeItems(r *http.Request, user string, videos []youtube.VideoItem, dropFuture bool) ([]youtube.VideoItem, error) {
-	hidden, err := s.listFilter(r, user)
+	unseen, err := s.unseen(r.Context(), user, videos)
 	if err != nil {
 		return nil, err
 	}
-	// Asked again here: the page may have been prepared before the refusal.
-	refused, err := s.refusedAmong(r.Context(), user, videos)
+	return s.allowedItems(r, user, unseen, dropFuture)
+}
+
+// allowedItems drops blocked and not allowed videos, and those outside the focus; studied channels come first.
+func (s *Server) allowedItems(r *http.Request, user string, videos []youtube.VideoItem, dropFuture bool) ([]youtube.VideoItem, error) {
+	hidden, err := s.listFilter(r, user)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +175,7 @@ func (s *Server) homeItems(r *http.Request, user string, videos []youtube.VideoI
 	focus, access := s.focusFor(r.Context(), user), s.accessFor(r.Context(), user)
 	items := []youtube.VideoItem{}
 	for _, v := range videos {
-		if hidden(v) || refused[v.URL] || dropFuture && startsLater(v, now) || focus != nil && !focus.keepsFeedVideo(v) || !access.allowsUploader(v.UploaderURL, v.UploaderName) {
+		if hidden(v) || dropFuture && startsLater(v, now) || focus != nil && !focus.keepsFeedVideo(v) || !access.allowsUploader(v.UploaderURL, v.UploaderName) {
 			continue
 		}
 		items = append(items, v)
@@ -163,27 +186,6 @@ func (s *Server) homeItems(r *http.Request, user string, videos []youtube.VideoI
 		})
 	}
 	return items, nil
-}
-
-func (s *Server) refusedAmong(ctx context.Context, user string, videos []youtube.VideoItem) (map[string]bool, error) {
-	urls := make([]string, 0, len(videos))
-	for _, v := range videos {
-		urls = append(urls, v.URL)
-	}
-	rows, err := s.DB.Query(ctx, "SELECT video_url FROM recommender_feedback WHERE user_id = $1 AND kind = 'video' AND video_url = ANY($2)", user, urls)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	refused := map[string]bool{}
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			return nil, err
-		}
-		refused[u] = true
-	}
-	return refused, rows.Err()
 }
 
 func startsLater(v youtube.VideoItem, now int64) bool {

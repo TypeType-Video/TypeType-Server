@@ -81,13 +81,20 @@ func (s *Server) changeShortsTaste(ctx context.Context, user string, now int64, 
 ON CONFLICT (user_id) DO UPDATE SET taste = EXCLUDED.taste, updated_at = EXCLUDED.updated_at`, user, []byte(packed), now); err != nil {
 		return nil, err
 	}
+	if len(t.New) > 0 {
+		if _, err := tx.Exec(ctx, "INSERT INTO shorts_seen (user_id, short) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING", user, t.New); err != nil {
+			return nil, err
+		}
+	}
 	return t, tx.Commit(ctx)
 }
 
 func (s *Server) forgetShorts(w http.ResponseWriter, r *http.Request, user string) {
-	if _, err := s.DB.Exec(r.Context(), "DELETE FROM shorts_taste WHERE user_id = $1", user); err != nil {
-		s.fail(w, r, err)
-		return
+	for _, table := range []string{"shorts_taste", "shorts_seen"} {
+		if _, err := s.DB.Exec(r.Context(), "DELETE FROM "+table+" WHERE user_id = $1", user); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	s.Cache.Delete(r.Context(), wantedKey(user))
 	w.WriteHeader(http.StatusNoContent)

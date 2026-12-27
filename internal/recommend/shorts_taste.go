@@ -32,6 +32,8 @@ type ShortsTaste struct {
 	Usual [4][2]float64 `json:"u"`
 	Turn  int           `json:"n"`
 	Seen  []uint32      `json:"v"`
+	// New are the Shorts seen since this was read; the server keeps them all, Seen only the last ones.
+	New []uint32 `json:"-"`
 	// Last are the viewings themselves, kept only for the recommender to choose from.
 	Last []KeptWatch `json:"l,omitempty"`
 }
@@ -175,7 +177,9 @@ func (t *ShortsTaste) Hint(title, channel string, at int64) {
 
 func (t *ShortsTaste) see(key uint32) {
 	t.Seen = append(t.Seen, key)
+	t.New = append(t.New, key)
 	if len(t.Seen) > keptSeen {
+		t.New = append(t.New, t.Seen[:len(t.Seen)-keptSeen]...)
 		t.Seen = append([]uint32(nil), t.Seen[len(t.Seen)-keptSeen:]...)
 	}
 }

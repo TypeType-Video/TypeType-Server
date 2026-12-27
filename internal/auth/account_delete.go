@@ -20,7 +20,7 @@ var userTables = []string{"history", "favorites", "progress", "watch_later", "su
 	"bug_reports", "notification_states", "notification_read_items", "push_notification_deliveries", "push_notification_seen_videos",
 	"push_notification_baselines", "push_devices", "channel_notification_preferences", "password_resets", "sessions", "user_avatars",
 	"user_seekbar_icons", "user_channel_interest", "user_topic_interest", "youtube_sessions", "twitch_accounts", "youtube_session_pairings",
-	"youtube_takeout_import_jobs", "youtube_takeout_playlist_keys", "shorts_taste", "recommendation_feed_history",
+	"youtube_takeout_import_jobs", "youtube_takeout_playlist_keys", "shorts_taste", "shorts_seen", "recommendation_feed_history",
 	"recommendation_feedback", "recommendation_onboarding_preferences", "recommendation_onboarding_state", "recommender_user_settings",
 	"focus_settings", "recommender_feedback", "rss_user_policies", "twitch_live_notifications",
 	"twitch_live_notification_settings", "twitch_live_channel_preferences", "presence_keys", "bilibili_sessions",

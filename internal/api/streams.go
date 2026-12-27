@@ -352,7 +352,14 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		}
 		if resp.RelatedStreams != nil {
 			related, listHidden := []youtube.VideoItem{}, s.withoutAILabeled(r, user, hidden)
+			never, err := s.neverAgain(r.Context(), user, resp.RelatedStreams)
+			if err != nil {
+				s.Log.Warn("related videos already watched", "err", err)
+			}
 			for _, v := range access.filter(focus.filter(resp.RelatedStreams)) {
+				if _, gone := never[v.URL]; gone {
+					continue
+				}
 				if !listHidden(v) {
 					related = append(related, v)
 				}

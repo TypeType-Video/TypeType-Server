@@ -793,3 +793,10 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS shorts_auto_advance BOOLEAN NOT NU
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS shorts_learning BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE TABLE IF NOT EXISTS shorts_taste (user_id TEXT NOT NULL, taste BYTEA NOT NULL, updated_at BIGINT NOT NULL, CONSTRAINT pk_shorts_taste PRIMARY KEY (user_id));
 DROP TABLE IF EXISTS recommendation_events;
+CREATE OR REPLACE FUNCTION video_key(url TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+SELECT COALESCE(substring(url from '(?:[?&]v=|/(?:shorts|embed|live)/|youtu\.be/)([A-Za-z0-9_-]{6,})'),
+    substring(url from 'bilibili\.com/video/(BV[A-Za-z0-9]+)'), substring(url from 'nicovideo\.jp/watch/([a-z]{2}[0-9]+)'),
+    rtrim(split_part(url, '#', 1), '/'))
+$$;
+CREATE INDEX IF NOT EXISTS idx_history_user_video_key ON history (user_id, video_key(url));
+CREATE TABLE IF NOT EXISTS shorts_seen (user_id TEXT NOT NULL, short BIGINT NOT NULL, CONSTRAINT pk_shorts_seen PRIMARY KEY (user_id, short));

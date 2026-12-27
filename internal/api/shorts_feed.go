@@ -288,6 +288,10 @@ func (s *Server) shortsFeedRoutes(rt *Router) {
 				return
 			}
 			videos, next = blendShorts(subs, pool.Discovery, page, limit)
+			if videos, err = s.unseen(r.Context(), user, videos); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		hidden, err := s.listFilter(r, user)
 		if err != nil {

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 
 	"typetype.dev/server/internal/recommend"
@@ -37,7 +38,6 @@ func (p *recPools) profile(r *http.Request, user string, svc int) (*recommend.Pr
 UNION ALL (SELECT 'f', video_url FROM favorites WHERE user_id = $1 ORDER BY favorited_at DESC)
 UNION ALL SELECT 'liked channel', channel_url FROM favorites WHERE user_id = $1 AND channel_url <> ''
 UNION ALL SELECT 'd', video_url FROM disliked_videos WHERE user_id = $1
-UNION ALL SELECT 'd', video_url FROM recommender_feedback WHERE user_id = $1 AND kind = 'video' AND video_url IS NOT NULL
 UNION ALL SELECT 'disliked channel', max(channel_url) FROM history WHERE user_id = $1 AND channel_url <> ''
 AND url IN (SELECT video_url FROM disliked_videos WHERE user_id = $1) GROUP BY url
 UNION ALL SELECT 'w', url FROM watch_later WHERE user_id = $1`, user)
@@ -109,27 +109,15 @@ ORDER BY watched_at DESC, id DESC LIMIT $2) h LEFT JOIN progress p ON p.user_id 
 	return out, rows.Err()
 }
 
-// markWatched looks the videos about to be proposed up in the whole history, not only its recent part.
+// markWatched looks the videos about to be proposed up in everything watched or refused, not only the recent history.
 func (p *recPools) markWatched(ctx context.Context, pr *recommend.Profile, user string, lists ...[]youtube.VideoItem) {
-	var urls []string
-	for _, list := range lists {
-		for _, v := range list {
-			urls = append(urls, v.URL)
-			if id := store.VideoID(v.URL); id != "" {
-				urls = append(urls, "https://www.youtube.com/shorts/"+id)
-			}
-		}
-	}
-	rows, err := p.s.DB.Query(ctx, "SELECT DISTINCT url FROM history WHERE user_id = $1 AND url = ANY($2)", user, urls)
+	never, err := p.s.neverAgain(ctx, user, slices.Concat(lists...))
 	if err != nil {
+		p.s.Log.Warn("watched videos", "err", err)
 		return
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var u string
-		if rows.Scan(&u) == nil {
-			pr.Seen[recommend.SeenKey(u)] = true
-		}
+	for url := range never {
+		pr.Seen[recommend.SeenKey(url)] = true
 	}
 }
 

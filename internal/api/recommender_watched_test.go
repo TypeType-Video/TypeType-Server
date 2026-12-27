@@ -11,7 +11,7 @@ import (
 func TestWatchedVideosLeaveAPageBuiltBefore(t *testing.T) {
 	items := []youtube.VideoItem{{URL: "new"}, {URL: "done"}, {URL: "half"}, {URL: "seen"}}
 	rows := []recommender.Row{{Reason: "continue", VideoURLs: []string{"done", "half"}}, {Reason: "topic", VideoURLs: []string{"new", "half", "seen"}}}
-	kept, left := withoutWatched(items, rows, map[string]bool{"done": true, "half": false, "seen": false})
+	kept, left := withoutWatched(items, rows, map[string]bool{"done": true}, map[string]bool{"half": true, "seen": true})
 	var urls []string
 	for _, v := range kept {
 		urls = append(urls, v.URL)

@@ -265,7 +265,19 @@ func (s *Server) shortsCandidates(r *http.Request, user string, known bool, want
 	for _, k := range slices.Concat(before, served) {
 		seen[k] = true
 	}
-	return append(out, s.shelves.gather(r.Context(), wanted, seen)...), nil
+	shelved := s.shelves.gather(r.Context(), wanted, seen)
+	if !known {
+		return append(out, shelved...), nil
+	}
+	never, err := s.neverAgain(r.Context(), user, shortVideos(shelved))
+	if err != nil {
+		return nil, err
+	}
+	shelved = slices.DeleteFunc(shelved, func(c recommend.ShortCandidate) bool {
+		_, gone := never[c.Video.URL]
+		return gone
+	})
+	return append(out, shelved...), nil
 }
 
 // startFrom gives a first idea of someone who never opened the Shorts from the videos they finished.

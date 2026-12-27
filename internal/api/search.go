@@ -123,7 +123,22 @@ func (s *Server) searchRoutes(rt *Router) {
 			httpx.Error(w, r, http.StatusUnprocessableEntity, "Trending failed", "error")
 			return
 		}
-		httpx.JSON(w, http.StatusOK, s.accessFor(r.Context(), user).filter(out))
+		hidden, err := s.listFilter(r, user)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if out, err = s.unseen(r.Context(), user, out); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		shown := []youtube.VideoItem{}
+		for _, v := range s.accessFor(r.Context(), user).filter(out) {
+			if !hidden(v) {
+				shown = append(shown, v)
+			}
+		}
+		httpx.JSON(w, http.StatusOK, shown)
 	}))
 }
 
