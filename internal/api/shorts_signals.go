@@ -41,10 +41,14 @@ func (s *Server) shortsGuide(ctx context.Context, user string) *shortsGuide {
 		return nil
 	}
 	st, err := s.rec.settings.Get(ctx, user)
-	if err != nil || !st.Enabled || slices.Contains(st.UnusedData, shortsHistory) {
+	if err != nil || !guidesShorts(st) {
 		return nil
 	}
 	return &shortsGuide{s, user, st}
+}
+
+func guidesShorts(st recommender.Settings) bool {
+	return st.Enabled && !slices.Contains(st.UnusedData, shortsHistory)
 }
 
 type wantedShorts struct {

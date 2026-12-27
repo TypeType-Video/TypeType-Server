@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"typetype.dev/server/internal/recommend"
 	"typetype.dev/server/internal/store"
@@ -20,9 +21,39 @@ func (s *Server) shortsTaste(ctx context.Context, user string) (*recommend.Short
 	return t, true
 }
 
-// learnShorts adds viewings to the kept taste, one writer at a time: a phone and a browser may both be playing. The
-// viewings themselves stay only for a recommender that chooses from them.
+// learnShorts adds viewings to the kept taste. The viewings themselves stay only for a recommender that chooses from
+// them.
 func (s *Server) learnShorts(ctx context.Context, user string, played []recommend.ShortWatch, start func(*recommend.ShortsTaste), guided bool, now int64) (*recommend.ShortsTaste, error) {
+	return s.changeShortsTaste(ctx, user, now, func(t *recommend.ShortsTaste) bool {
+		if t.Turn == 0 {
+			start(t)
+		}
+		for _, w := range played {
+			t.Learn(w)
+		}
+		if guided {
+			t.Keep(played)
+		} else {
+			t.Last = nil
+		}
+		return true
+	})
+}
+
+// dropShortViewings leaves the taste without the viewings, for someone who no longer lets a recommender choose.
+func (s *Server) dropShortViewings(ctx context.Context, user string) error {
+	_, err := s.changeShortsTaste(ctx, user, time.Now().UnixMilli(), func(t *recommend.ShortsTaste) bool {
+		had := len(t.Last) > 0
+		t.Last = nil
+		return had
+	})
+	s.Cache.Delete(ctx, wantedKey(user))
+	return err
+}
+
+// changeShortsTaste has one writer at a time: a phone and a browser may both be playing. Nothing is written when change
+// says nothing did.
+func (s *Server) changeShortsTaste(ctx context.Context, user string, now int64, change func(*recommend.ShortsTaste) bool) (*recommend.ShortsTaste, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -39,16 +70,8 @@ func (s *Server) learnShorts(ctx context.Context, user string, played []recommen
 	if len(raw) > 0 && !unpack(string(raw), t) {
 		t = recommend.NewShortsTaste()
 	}
-	if t.Turn == 0 {
-		start(t)
-	}
-	for _, w := range played {
-		t.Learn(w)
-	}
-	if guided {
-		t.Keep(played)
-	} else {
-		t.Last = nil
+	if !change(t) {
+		return t, nil
 	}
 	packed, err := pack(t)
 	if err != nil {

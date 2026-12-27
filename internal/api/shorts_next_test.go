@@ -97,7 +97,14 @@ func TestShortsTasteIsKept(t *testing.T) {
 	if len(taste.Last) != 3 {
 		t.Errorf("%d viewings kept for the recommender", len(taste.Last))
 	}
+	if err := s.dropShortViewings(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := s.shortsTaste(ctx, user); len(left.Last) != 0 || len(left.Seen) != 3 {
+		t.Errorf("%d viewings left, %d Shorts seen", len(left.Last), len(left.Seen))
+	}
 	again := watchedShorts([]shortPlayed{played("bbbbbbbbbbb", "Hand cut joinery", 30)}, nil, time.Now())
+	s.learnShorts(ctx, user, again, func(*recommend.ShortsTaste) {}, true, time.Now().UnixMilli())
 	if alone, err := s.learnShorts(ctx, user, again, func(*recommend.ShortsTaste) {}, false, time.Now().UnixMilli()); err != nil || len(alone.Last) != 0 {
 		t.Errorf("viewings stay without a recommender: %v, %v", alone.Last, err)
 	}

@@ -51,6 +51,12 @@ func (s *Server) recommenderUserRoutes(rt *Router) {
 			return
 		}
 		s.rec.home.Forget(r.Context(), user)
+		if !guidesShorts(saved) {
+			if err := s.dropShortViewings(r.Context(), user); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
 		httpx.JSON(w, http.StatusOK, saved)
 	}))
 	rt.Handle("GET", "/recommendations/data", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
