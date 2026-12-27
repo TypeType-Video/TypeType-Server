@@ -179,7 +179,7 @@ func (s *Server) pickNext(r *http.Request, user string, req shortsRequest) (shor
 	out.more = len(picked) > 0
 	if len(picked) < limit {
 		s.shelves.found(ctx, foundSoon)
-		out.preparing = s.shelves.busy()
+		out.preparing = s.shelves.busy() || s.shelves.mayFind(now)
 	}
 	if len(cands) == 0 && !out.preparing && s.shelves.bare() {
 		return out, errNoShorts

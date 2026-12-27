@@ -56,6 +56,13 @@ func (b *shortsShelves) found(ctx context.Context, every time.Duration) ([]recom
 	return l.shorts, done
 }
 
+// mayFind tells whether the next round can bring Shorts: an app told that nothing is left would stop there.
+func (b *shortsShelves) mayFind(now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !now.Before(b.resting[fromPlayer]) && !now.Before(b.resting[fromCards]) && (b.asked < asksPerHour || now.Sub(b.hour) >= time.Hour)
+}
+
 func (b *shortsShelves) storedFound(ctx context.Context) []foundShort {
 	var kept []foundShort
 	if raw, ok, err := b.s.Cache.Get(ctx, foundKey); err == nil && ok {

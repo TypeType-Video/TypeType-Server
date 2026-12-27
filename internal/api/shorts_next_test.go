@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -228,5 +229,22 @@ func TestBareShelvesHoldNoShort(t *testing.T) {
 	b.keep("chess", storedShelf{Items: []youtube.VideoItem{{URL: "https://www.youtube.com/shorts/aaaaaaaaaaa", Title: "Mate in one"}}})
 	if b.bare() {
 		t.Error("one Short is something to show")
+	}
+}
+
+func TestAFeedIsNotOverWhileMoreCanBeFound(t *testing.T) {
+	b := newShortsShelves(&Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	now := time.Now()
+	if !b.mayFind(now) {
+		t.Error("a server that has just started finds more")
+	}
+	b.hour, b.asked = now, asksPerHour
+	if b.mayFind(now) || !b.mayFind(now.Add(time.Hour)) {
+		t.Error("the hour is spent, and the next one starts anew")
+	}
+	b.asked = 0
+	b.failed(fromPlayer, errors.New("youtube 403 refused"))
+	if b.mayFind(now) {
+		t.Error("YouTube refuses for now")
 	}
 }
