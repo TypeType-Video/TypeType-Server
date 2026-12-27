@@ -129,7 +129,7 @@ func TestATitleSaysMusicUnlessItOnlyTalksAboutIt(t *testing.T) {
 	titled := func(title string) bool { return titledAsMusic(youtube.VideoItem{Title: title}) }
 	for _, title := range []string{"Gojira - Stranded [OFFICIAL VIDEO]", "Blok3 - KUSURA BAKMA (Lyrics/Sözleri)", "Phil Collins Greatest Hits Full Album 2025",
 		"Katy Perry - I Kissed a Girl (guitar cover)", "Relaxing Sleep Music + Insomnia", "Chansons d'amour françaises", "Afro Mix 2026",
-		"Lang Lang - Rachmaninoff Piano Concerto No.2", "Calm Your Soul - Indie/Folk Playlist"} {
+		"Lang Lang - Rachmaninoff Piano Concerto No.2", "Calm Your Soul - Indie/Folk Playlist", "Dua Lipa: Tiny Desk (Home) Concert"} {
 		if !titled(title) {
 			t.Errorf("not told as music: %q", title)
 		}

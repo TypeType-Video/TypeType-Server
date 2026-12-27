@@ -1,36 +1,103 @@
 package api
 
 import (
-	"regexp"
+	"strings"
+	"unicode"
 
 	"typetype.dev/server/internal/youtube"
 )
 
+// How music is titled: a release, a performance, a compilation, or the word itself in a few languages. Titles are read
+// word by word: one expression holding all of this took a tenth of a millisecond per title, on lists of hundreds.
 var (
-	musicChannelName = regexp.MustCompile(`( - Topic|VEVO)$`)
-
-	// How music is titled: a release, a performance, a compilation, or the word itself in a few languages.
-	musicTitle = regexp.MustCompile(`(?i)official\s+(music\s+|lyric\s+|hd\s+|4k\s+)?(video|audio|visuali[sz]er|mv)|\(\s*(official\s+)?audio\s*\)` +
-		`|\blyrics?\b|\bm/?v\b|\s[-–—]\s.*\b(feat|ft)\.|\b(feat|ft)\..*\s[-–—]\s|\(prod\.|\bprod\.\s+by|clip\s+officiel|vid[eé]o\s+oficial|videoclip|\bofficial\s+clip` +
-		`|\bfull\s+album\b|\b(ost|soundtrack)\b|\bremix\b|\bkaraoke\b|\(live\b|\blive\s+(at|from|in|on)\b|\bacoustic\b|\bcover\b` +
-		`|\bofficial\s+live|歌ってみた|【mv】|\bslowed\b|\breverb\b|nightcore|bass\s+boosted|8d\s+audio|\bplaylist\b|\bmix\b|\bmixtape\b` +
-		`|\bdj\s+set\b|\b(music|musique|m[uú]sicas?|musik|m[uü]zik|musica)\b|\b(songs?|chansons?|canciones|lagu|hits)\b` +
-		`|\b(concerto|symphony|symphonie|sonata|sonate|orchestra)\b|nursery\s+rhymes|comptines|\blo-?fi\b|\bbeats\b|\binstrumental\b` +
-		`|\bpiano\b|\bgreatest\s+hits\b|\bradio\b|24/7`)
+	musicWords = wordSet(`lyrics lyric mv remix karaoke acoustic cover ost soundtrack videoclip slowed reverb nightcore playlist mix mixtape
+		music musique música músicas musica musicas musik müzik muzik song songs chanson chansons canciones lagu hits concerto symphony symphonie
+		sonata sonate orchestra comptines lofi beats instrumental piano radio concert concerts`)
+	musicPairs = pairSet(`clip officiel, video oficial, vídeo oficial, full album, bass boosted, 8d audio, dj set, nursery rhymes, lo fi, 24 7,
+		extended version, prod by, m v, official video, official audio, official visualizer, official visualiser, official mv, official clip,
+		official live, live at, live from, live in, live on, live session, live sessions, jam session, jam sessions, studio session,
+		studio sessions, vinyl session, vinyl sessions`)
+	// "Official Music Video": what may stand after "official", and what then ends it.
+	officialThen = wordSet(`music lyric hd 4k`)
+	officialEnd  = wordSet(`video audio visualizer visualiser mv`)
+	musicMarks   = []string{"(live", "(audio)", "(prod.", "歌ってみた", "【mv】"}
+	titleDashes  = []string{" - ", " – ", " — "}
 
 	// What talks about music without being music: a reaction, a lesson, a story, a game.
-	aboutMusicTitle = regexp.MustCompile(`(?i)\b(reacts?|reaction|reacting|r[eé]agit|tutorial|tuto|lesson|how to|class|review|explained|analysis` +
-		`|analyse|podcast|interview|documentary|documentaire|vlog|breakdown|tier list|behind the scenes|making of|unboxing|asmr|tabs?|chords` +
-		`|guess|quiz|story of|history of|histoire|theory|th[eé]orie|gear|collection|rundown|news|workout|practice|learn|beginners?|ranked` +
-		`|ranking|worst|why|how|vs|choreography|chor[eé]graphie|behind the|breaks? down|trailer|gameplay|copying|stand.?up|comedy` +
-		`|recipe|recette|bake|bread|dough)\b`)
+	aboutMusicWords = wordSet(`reacts react reaction reacting réagit reagit tutorial tuto lesson class review explained analysis analyse podcast
+		interview documentary documentaire vlog breakdown unboxing asmr tab tabs chords guess quiz histoire theory théorie theorie gear collection
+		rundown news workout practice learn beginner beginners ranked ranking worst why how vs choreography chorégraphie choregraphie trailer
+		gameplay copying standup comedy recipe recette bake bread dough`)
+	aboutMusicPairs = pairSet(`tier list, behind the, making of, story of, history of, break down, breaks down, stand up`)
 )
+
+func wordSet(list string) map[string]bool {
+	set := map[string]bool{}
+	for _, word := range strings.Fields(list) {
+		set[word] = true
+	}
+	return set
+}
+
+func pairSet(list string) map[[2]string]bool {
+	set := map[[2]string]bool{}
+	for _, pair := range strings.Split(list, ",") {
+		if words := strings.Fields(pair); len(words) == 2 {
+			set[[2]string{words[0], words[1]}] = true
+		}
+	}
+	return set
+}
+
+// titleWords cuts a lowercase title into its words and tells which ones a dot follows.
+func titleWords(lower string) (words []string, dotted []bool) {
+	start := -1
+	for i, r := range lower {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			if start < 0 {
+				start = i
+			}
+		} else if start >= 0 {
+			words, dotted, start = append(words, lower[start:i]), append(dotted, r == '.'), -1
+		}
+	}
+	if start >= 0 {
+		words, dotted = append(words, lower[start:]), append(dotted, false)
+	}
+	return words, dotted
+}
 
 // titledAsMusic reads the video itself in a list: a title written the way music is, or a channel YouTube made for an
 // artist.
 func titledAsMusic(v youtube.VideoItem) bool {
-	if musicChannelName.MatchString(v.UploaderName) {
+	if strings.HasSuffix(v.UploaderName, " - Topic") || strings.HasSuffix(v.UploaderName, "VEVO") {
 		return true
 	}
-	return musicTitle.MatchString(v.Title) && !aboutMusicTitle.MatchString(v.Title)
+	lower := strings.ToLower(v.Title)
+	words, dotted := titleWords(lower)
+	music := false
+	for _, mark := range musicMarks {
+		music = music || strings.Contains(lower, mark)
+	}
+	dashed := false
+	for _, dash := range titleDashes {
+		dashed = dashed || strings.Contains(lower, dash)
+	}
+	for i, word := range words {
+		next, after := "", ""
+		if i+1 < len(words) {
+			next = words[i+1]
+		}
+		if i+2 < len(words) {
+			after = words[i+2]
+		}
+		pair := [2]string{word, next}
+		if aboutMusicWords[word] || aboutMusicPairs[pair] {
+			return false
+		}
+		// "Artist - Song (feat. Someone)": without the dash, "feat." is as often a guest in a video about anything.
+		featured := dashed && dotted[i] && (word == "feat" || word == "ft")
+		music = music || musicWords[word] || musicPairs[pair] || featured || word == "official" && officialThen[next] && officialEnd[after]
+	}
+	return music
 }

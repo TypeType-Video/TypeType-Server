@@ -5,18 +5,19 @@ import (
 	"net/http"
 
 	"typetype.dev/server/internal/recommend"
+	"typetype.dev/server/internal/store"
 	"typetype.dev/server/internal/youtube"
 )
 
 const (
 	// A channel speaks for its videos once YouTube filed this many of them, and four in five the same way.
-	musicChannelKnown = 3
+	musicChannelKnown = 2
 	musicChannelShare = 0.8
 )
 
-const musicQuery = `WITH asked AS (SELECT url, video_key(url) AS id, channel FROM unnest($1::text[], $2::text[]) AS a (url, channel)),
+const musicQuery = `WITH asked AS (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]) AS a (url, id, channel)),
 channels AS (SELECT channel_url, count(*) AS known, count(*) FILTER (WHERE music) AS music FROM youtube_music_facts
-WHERE channel_url = ANY($2) AND channel_url <> '' GROUP BY channel_url)
+WHERE channel_url = ANY($3) AND channel_url <> '' GROUP BY channel_url)
 SELECT a.url, f.music, COALESCE(c.known, 0), COALESCE(c.music, 0) FROM asked a
 LEFT JOIN youtube_music_facts f ON f.video_id = a.id LEFT JOIN channels c ON c.channel_url = a.channel
 WHERE f.video_id IS NOT NULL OR c.channel_url IS NOT NULL`
@@ -30,14 +31,14 @@ func (s *Server) musicAmong(ctx context.Context, videos []youtube.VideoItem) (ma
 	if len(videos) == 0 {
 		return out, nil
 	}
-	urls, channels := make([]string, len(videos)), make([]string, len(videos))
+	urls, ids, channels := make([]string, len(videos)), make([]string, len(videos)), make([]string, len(videos))
 	for i, v := range videos {
-		urls[i], channels[i] = v.URL, channelKey(v.UploaderURL)
+		urls[i], ids[i], channels[i] = v.URL, store.VideoID(v.URL), channelKey(v.UploaderURL)
 		if v.UploaderArtist {
 			out[v.URL] = true
 		}
 	}
-	rows, err := s.DB.Query(ctx, musicQuery, urls, channels)
+	rows, err := s.DB.Query(ctx, musicQuery, urls, ids, channels)
 	if err != nil {
 		return nil, err
 	}
