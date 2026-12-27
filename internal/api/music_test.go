@@ -129,7 +129,8 @@ func TestATitleSaysMusicUnlessItOnlyTalksAboutIt(t *testing.T) {
 	titled := func(title string) bool { return titledAsMusic(youtube.VideoItem{Title: title}) }
 	for _, title := range []string{"Gojira - Stranded [OFFICIAL VIDEO]", "Blok3 - KUSURA BAKMA (Lyrics/Sözleri)", "Phil Collins Greatest Hits Full Album 2025",
 		"Katy Perry - I Kissed a Girl (guitar cover)", "Relaxing Sleep Music + Insomnia", "Chansons d'amour françaises", "Afro Mix 2026",
-		"Lang Lang - Rachmaninoff Piano Concerto No.2", "Calm Your Soul - Indie/Folk Playlist", "Dua Lipa: Tiny Desk (Home) Concert"} {
+		"Lang Lang - Rachmaninoff Piano Concerto No.2", "Calm Your Soul - Indie/Folk Playlist", "Dua Lipa: Tiny Desk (Home) Concert",
+		"The Greatest Showman - Never Enough (Vídeo con letra)", "Zero8 | Les Misérables Medley"} {
 		if !titled(title) {
 			t.Errorf("not told as music: %q", title)
 		}
@@ -140,5 +141,15 @@ func TestATitleSaysMusicUnlessItOnlyTalksAboutIt(t *testing.T) {
 		if titled(title) {
 			t.Errorf("told as music: %q", title)
 		}
+	}
+	named := func(title, channel string) bool {
+		return titledAsMusic(youtube.VideoItem{Title: title, UploaderName: channel})
+	}
+	if !named("Victony - AMAZON", "Victony") || !named("@Victony – Amazon", "victony ") {
+		t.Error("a song on its artist's channel is not told as music")
+	}
+	if named("Victony - AMAZON", "Somebody Else") || named("The Art of Listening - Music Documentary (2021)", "The Art Of Listening") ||
+		named("Victony at home", "Victony") || named(" - a title", "") {
+		t.Error("a channel name told music where there is none")
 	}
 }

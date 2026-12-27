@@ -12,11 +12,11 @@ import (
 var (
 	musicWords = wordSet(`lyrics lyric mv remix karaoke acoustic cover ost soundtrack videoclip slowed reverb nightcore playlist mix mixtape
 		music musique música músicas musica musicas musik müzik muzik song songs chanson chansons canciones lagu hits concerto symphony symphonie
-		sonata sonate orchestra comptines lofi beats instrumental piano radio concert concerts`)
+		sonata sonate orchestra comptines lofi beats instrumental piano radio concert concerts letra letras medley`)
 	musicPairs = pairSet(`clip officiel, video oficial, vídeo oficial, full album, bass boosted, 8d audio, dj set, nursery rhymes, lo fi, 24 7,
 		extended version, prod by, m v, official video, official audio, official visualizer, official visualiser, official mv, official clip,
 		official live, live at, live from, live in, live on, live session, live sessions, jam session, jam sessions, studio session,
-		studio sessions, vinyl session, vinyl sessions`)
+		studio sessions, vinyl session, vinyl sessions, live performance, video clip, album completo, álbum completo`)
 	// "Official Music Video": what may stand after "official", and what then ends it.
 	officialThen = wordSet(`music lyric hd 4k`)
 	officialEnd  = wordSet(`video audio visualizer visualiser mv`)
@@ -67,6 +67,21 @@ func titleWords(lower string) (words []string, dotted []bool) {
 	return words, dotted
 }
 
+// namedAfterChannel is "Artist - Song" on the artist's own channel.
+func namedAfterChannel(lower, channel string) bool {
+	name := strings.ToLower(strings.TrimSpace(channel))
+	rest, found := strings.CutPrefix(strings.TrimPrefix(lower, "@"), name)
+	if !found || len(name) < 2 {
+		return false
+	}
+	for _, dash := range titleDashes {
+		if strings.HasPrefix(rest, dash) {
+			return true
+		}
+	}
+	return false
+}
+
 // titledAsMusic reads the video itself in a list: a title written the way music is, or a channel YouTube made for an
 // artist.
 func titledAsMusic(v youtube.VideoItem) bool {
@@ -75,7 +90,7 @@ func titledAsMusic(v youtube.VideoItem) bool {
 	}
 	lower := strings.ToLower(v.Title)
 	words, dotted := titleWords(lower)
-	music := false
+	music := namedAfterChannel(lower, v.UploaderName)
 	for _, mark := range musicMarks {
 		music = music || strings.Contains(lower, mark)
 	}
