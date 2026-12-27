@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"typetype.dev/server/internal/recommend"
 	"typetype.dev/server/internal/recommender"
@@ -151,5 +152,29 @@ func TestATitleSaysMusicUnlessItOnlyTalksAboutIt(t *testing.T) {
 	if named("Victony - AMAZON", "Somebody Else") || named("The Art of Listening - Music Documentary (2021)", "The Art Of Listening") ||
 		named("Victony at home", "Victony") || named(" - a title", "") {
 		t.Error("a channel name told music where there is none")
+	}
+}
+
+func TestTheBuiltInPoolIsCutAfterItsMusicLeft(t *testing.T) {
+	s, user := musicTest(t)
+	s.Cache, s.recs = testCacheServer(t).Cache, newRecPools(s)
+	ctx := context.Background()
+	opened(s, "musclip0001", "https://www.youtube.com/channel/UCmusa", "Music")
+	clip, talk := youtube.WatchURL("musclip0001"), youtube.WatchURL("mustalk0001")
+	starts := []recommend.Watched{{URL: clip}, {URL: talk}}
+	if left := s.recs.startsWithoutMusic(ctx, starts); len(left) != 1 || left[0].URL != talk || starts[0].URL != clip {
+		t.Errorf("starts left: %v of %v", left, starts)
+	}
+	pr := &recommend.Profile{Seen: map[string]bool{}}
+	s.recs.markMusic(ctx, pr, []youtube.VideoItem{{URL: clip}, {URL: talk}})
+	if !pr.Seen[recommend.SeenKey(clip)] || pr.Seen[recommend.SeenKey(talk)] {
+		t.Errorf("dropped before the cut: %v", pr.Seen)
+	}
+	key := poolKey(user, 0, false)
+	s.recs.store(ctx, key, recPoolOf(4), time.Minute)
+	s.recs.renewHome(ctx, user)
+	_, fresh := s.recs.read(ctx, key)
+	if _, old := s.recs.read(ctx, key+":stale"); fresh || !old {
+		t.Errorf("after the setting changed: fresh %v, old one still served %v", fresh, old)
 	}
 }

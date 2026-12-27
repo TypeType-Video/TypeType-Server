@@ -71,5 +71,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request, user string
 		s.fail(w, r, err)
 		return
 	}
+	if saved.HideMusicOnHome != current.HideMusicOnHome {
+		s.recs.renewHome(r.Context(), user)
+	}
 	httpx.JSON(w, http.StatusOK, saved)
 }

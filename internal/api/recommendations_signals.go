@@ -17,6 +17,7 @@ type signals struct {
 	history   []recommend.Watched
 	starts    []recommend.Watched
 	favorites []string
+	noMusic   bool
 }
 
 // leads reports whether a video of this service can lead to others.
@@ -81,8 +82,34 @@ UNION ALL SELECT 'w', url FROM watch_later WHERE user_id = $1`, user)
 	if err != nil {
 		return nil, nil, err
 	}
-	pr.Hidden = hidden
+	pr.Hidden, sig.noMusic = hidden, p.s.hidesMusic(r, user)
 	return pr, sig, nil
+}
+
+// startsWithoutMusic leaves the music watched out of what leads to other videos: beside a song there are mostly songs.
+func (p *recPools) startsWithoutMusic(ctx context.Context, starts []recommend.Watched) []recommend.Watched {
+	videos := make([]youtube.VideoItem, len(starts))
+	for i, w := range starts {
+		videos[i] = youtube.VideoItem{URL: w.URL, Title: w.Title, UploaderURL: w.ChannelURL}
+	}
+	music, err := p.s.musicAmong(ctx, videos)
+	if err != nil {
+		p.s.Log.Warn("music watched", "err", err)
+		return starts
+	}
+	return slices.DeleteFunc(slices.Clone(starts), func(w recommend.Watched) bool { return music[w.URL] })
+}
+
+// markMusic drops the music before the pool is cut to its size, so other videos take the room.
+func (p *recPools) markMusic(ctx context.Context, pr *recommend.Profile, lists ...[]youtube.VideoItem) {
+	music, err := p.s.musicAmong(ctx, slices.Concat(lists...))
+	if err != nil {
+		p.s.Log.Warn("music proposed", "err", err)
+		return
+	}
+	for url := range music {
+		pr.Seen[recommend.SeenKey(url)] = true
+	}
 }
 
 // watched is the recent history of a service, newest first, with where each video was left.

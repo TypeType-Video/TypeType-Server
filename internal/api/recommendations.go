@@ -102,14 +102,17 @@ func (p *recPools) build(ctx context.Context, pr *recommend.Profile, sig *signal
 	if shorts {
 		return p.buildShorts(ctx, pr, sig, user, svc, intent, full)
 	}
-	limit, asks := 60, 0
+	limit, asks, starts := 60, 0, sig.starts
+	if sig.noMusic {
+		starts = p.startsWithoutMusic(ctx, starts)
+	}
 	var channels []string
 	if full {
 		limit, asks = 240, asksPerHome
-		channels = recommend.WatchedChannels(sig.starts, pr.Subscriptions, watchedChannelsMax)
+		channels = recommend.WatchedChannels(starts, pr.Subscriptions, watchedChannelsMax)
 	}
 	turn := homeTurn(time.Now())
-	seeds := recommend.Seeds(sig.starts, sig.favorites, nil, seedsPerHome, turn)
+	seeds := recommend.Seeds(starts, sig.favorites, nil, seedsPerHome, turn)
 	var near, known []recommend.Neighbours
 	var wg sync.WaitGroup
 	wg.Go(func() { near = p.neighbours(ctx, seeds, svc, asks) })
@@ -121,7 +124,7 @@ func (p *recPools) build(ctx context.Context, pr *recommend.Profile, sig *signal
 		feed[i] = t.Video
 		pr.Subscriptions[t.Video.UploaderURL] = true
 	}
-	if all := recommend.Seeds(sig.starts, sig.favorites, feed, seedsPerHome, turn); len(all) > len(seeds) {
+	if all := recommend.Seeds(starts, sig.favorites, feed, seedsPerHome, turn); len(all) > len(seeds) {
 		near = append(near, p.neighbours(ctx, all[len(seeds):], svc, max(0, asks-len(seeds)))...)
 		seeds = all
 	}
@@ -140,6 +143,9 @@ func (p *recPools) build(ctx context.Context, pr *recommend.Profile, sig *signal
 		lists = append(lists, popular)
 	}
 	p.markWatched(ctx, pr, user, lists...)
+	if sig.noMusic {
+		p.markMusic(ctx, pr, lists...)
+	}
 	disc := recommend.Discover(pr, sig.history, near, popular, discoveryPerHome, time.Now())
 	return recommend.BuildPool(pr, subs, disc, intent, time.Now()), ttl
 }
@@ -227,6 +233,13 @@ func (p *recPools) invalidate(ctx context.Context, user string) {
 			p.s.Cache.Delete(ctx, k)
 			p.s.Cache.Delete(ctx, k+":stale")
 		}
+	}
+}
+
+// renewHome has the home pools built again, the old ones serving until then.
+func (p *recPools) renewHome(ctx context.Context, user string) {
+	for _, svc := range []int{0, 5, 6} {
+		p.s.Cache.Delete(ctx, poolKey(user, svc, false))
 	}
 }
 
