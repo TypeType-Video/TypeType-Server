@@ -90,13 +90,28 @@ func TestAnAnswerOfNothingLeavesThePageToTheServer(t *testing.T) {
 }
 
 func TestATasteLearntWithoutTheRecommenderIsNotLostToIt(t *testing.T) {
-	g := guideAgainst(t, recommender.Settings{}, func(recommender.ShortsRequest) string {
-		t.Error("it knows nothing of this person yet")
-		return "{}"
-	})
-	taste := tasteOf(shortsOf("wood", 30))
-	taste.Last = taste.Last[:5]
-	choose(t, g, shortsOf("cats", 5), nil, taste)
+	var sent recommender.ShortsRequest
+	answer := func(req recommender.ShortsRequest) string { sent = req; return "{}" }
+	taste := tasteOf(append(shortsOf("wood", 30), shortsOf("farming", 5)...))
+	taste.Last = taste.Last[30:]
+	choose(t, guideAgainst(t, recommender.Settings{CustomInterests: []string{"joinery"}}, answer), shortsOf("cats", 5), nil, taste)
+	if len(sent.Watches) != 5 || len(sent.Interests) != 2 || sent.Interests[1] != "wood" {
+		t.Errorf("sent %d viewings and the interests %v", len(sent.Watches), sent.Interests)
+	}
+	only := tasteOf(shortsOf("wood", 5))
+	only.Last = only.Last[4:]
+	choose(t, guideAgainst(t, recommender.Settings{}.Normalized(), answer), shortsOf("cats", 5), nil, only)
+	if sent.Interests == nil || len(sent.Interests) != 0 {
+		t.Errorf("nothing to add must be an empty list, not %#v", sent.Interests)
+	}
+	choose(t, guideAgainst(t, recommender.Settings{ExcludedItems: []string{"video:x"}}, answer), shortsOf("cats", 5), nil, taste)
+	if len(sent.Interests) != 0 {
+		t.Errorf("someone who left viewings out sent %v", sent.Interests)
+	}
+	choose(t, guideAgainst(t, recommender.Settings{}, answer), shortsOf("cats", 5), nil, tasteOf(shortsOf("wood", 30)))
+	if len(sent.Interests) != 0 {
+		t.Errorf("the viewings were enough, and yet %v", sent.Interests)
+	}
 }
 
 func TestWhatThePersonKeepsBackIsNotSent(t *testing.T) {

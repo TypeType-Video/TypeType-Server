@@ -21,7 +21,7 @@ const (
 	// what it asked for: the rest lets it look elsewhere.
 	shortsOffered = 300
 	wantedOffered = 180
-	// knownEnough is how many viewings the recommender needs before it takes over from a taste learnt without it.
+	// knownEnough is how many viewings say enough by themselves, without what was learnt before them.
 	knownEnough   = 20
 	wantedKept    = 24 * time.Hour
 	wantedMost    = 8
@@ -88,12 +88,12 @@ func (g *shortsGuide) want(ctx context.Context, answer recommender.ShortsAnswer)
 // choose asks the recommender for the next Shorts among these. False leaves the page to the server.
 func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, wanted []string, taste *recommend.ShortsTaste,
 	profile *recommend.Profile, starts []recommend.Watched, visit recommend.ShortsVisit, limit int, now time.Time) ([]recommend.ShortCandidate, bool) {
-	if len(taste.Last) < min(taste.Turn, knownEnough) || g.s.rec.shorts.Resting(now) {
+	if g.s.rec.shorts.Resting(now) {
 		return nil, false
 	}
 	cands = append(slices.Clip(cands), g.s.shelves.atHand(cands)...)
 	offered := offeredShorts(recommend.EligibleShorts(cands, taste, profile, visit.Served), wanted, visit.Rand)
-	req := recommender.ShortsRequest{Now: now.UnixMilli(), Seed: visit.Rand.Int64N(1 << 53), Limit: limit, Interests: g.settings.CustomInterests,
+	req := recommender.ShortsRequest{Now: now.UnixMilli(), Seed: visit.Rand.Int64N(1 << 53), Limit: limit, Interests: g.interests(taste, now),
 		Hidden: g.hidden(r.Context()), Watches: g.watches(r.Context(), taste.Last, now), Finished: g.finished(starts, len(taste.Last)),
 		Recent: []recommender.Short{}, Candidates: []recommender.Short{}}
 	by := make(map[string]recommend.ShortCandidate, len(offered))
@@ -117,6 +117,17 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 	}
 	g.want(r.Context(), answer)
 	return picked, len(picked) > 0
+}
+
+// interests are what the person named, and what the server learnt they like before the viewings it still has. Someone who
+// left viewings out gets none of it: a taste does not say which viewing it comes from.
+func (g *shortsGuide) interests(taste *recommend.ShortsTaste, now time.Time) []string {
+	named := g.settings.CustomInterests
+	if n := len(taste.Last); n >= knownEnough || n >= taste.Turn || len(g.settings.ExcludedItems)+len(g.settings.IgnoredSignals)+len(g.settings.RetentionDays) > 0 {
+		return named
+	}
+	// An empty list, never null: the recommender would turn the request away.
+	return append(slices.Clip(slices.Clone(named)), taste.LikedBefore(likedSubjects, now.UnixMilli())...)
 }
 
 func offeredShort(c recommend.ShortCandidate, p *recommend.Profile) recommender.Short {

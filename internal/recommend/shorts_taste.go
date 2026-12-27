@@ -285,6 +285,24 @@ func (t *ShortsTaste) LikedSubjects(n int, now int64) []string {
 	return out
 }
 
+// LikedBefore are the liked subjects and words that the viewings still kept do not say themselves.
+func (t *ShortsTaste) LikedBefore(n int, now int64) []string {
+	told := map[string]bool{}
+	for _, w := range t.Last {
+		told[w.Subject] = true
+		for _, word := range shortWords(w.Title) {
+			told[word] = true
+		}
+	}
+	var out []string
+	for _, name := range t.LikedSubjects(len(t.Words)+len(t.Subjects), now) {
+		if !told[name] && len(out) < n {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // LikedChannels are up to n channels whose Shorts were liked, the most liked first.
 func (t *ShortsTaste) LikedChannels(n int, now int64) []string {
 	var out []string
