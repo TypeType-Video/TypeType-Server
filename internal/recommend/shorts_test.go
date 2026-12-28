@@ -245,3 +245,35 @@ func TestViewsNeverOutweighTaste(t *testing.T) {
 		}
 	}
 }
+
+func TestALikedSubjectMayFollowItself(t *testing.T) {
+	cands := shelfOf(eightSubjects, 60)
+	const people = 40
+	together, most := 0, 0
+	for seed := range uint64(people) {
+		v := newViewer(seed)
+		v.watch(cands, 30, func(s string) bool { return s == "wood" })
+		for i := range v.recent {
+			if i > 0 && v.recent[i].Subject == "wood" && v.recent[i-1].Subject == "wood" {
+				together++
+			}
+			wood := 0
+			for _, c := range last(v.recent[:i+1], subjectWindow) {
+				if c.Subject == "wood" {
+					wood++
+				}
+			}
+			most = max(most, wood)
+		}
+		for i, c := range v.recent {
+			for _, before := range last(v.recent[:i], 2) {
+				if before.Video.UploaderURL == c.Video.UploaderURL {
+					t.Fatalf("a channel came back at once: %s", c.Video.UploaderURL)
+				}
+			}
+		}
+	}
+	if together < people || most > subjectMost {
+		t.Errorf("wood after wood %d times for %d people, up to %d in ten", together, people, most)
+	}
+}

@@ -42,9 +42,9 @@ const (
 	exploreEvery  = 5
 	subsPerTen    = 1
 	channelGap    = 12
-	subjectGap    = 1
 	subjectWindow = 10
-	subjectMost   = 4
+	// Someone gets tired of a channel that comes back at once, not of a subject other channels go on with.
+	subjectMost   = 6
 	surprise      = 0.05
 	lookedAt      = 150
 	foreignMalus  = 0.5
@@ -69,7 +69,7 @@ type ranked struct {
 }
 
 // PickShorts chooses the next limit Shorts: mostly what the person likes, one in five from elsewhere, never one already
-// seen, and neither a channel nor a subject twice in a row.
+// seen, and never a channel twice in a row.
 func PickShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit ShortsVisit, limit int, now time.Time) []ShortCandidate {
 	pool := rankShorts(cands, t, p, visit, now)
 	sort.SliceStable(pool, func(i, j int) bool { return pool[i].score > pool[j].score })
@@ -186,15 +186,15 @@ func choose(pool []ranked, recent []ShortCandidate, p *Profile, explore bool) in
 			subs++
 		}
 	}
-	for strict := 2; strict >= 0; strict-- {
+	for _, rule := range []struct {
+		strict  int
+		unknown bool
+	}{{2, explore}, {2, false}, {1, false}, {0, false}} {
 		for i, c := range pool {
-			if near(recent, c.ShortCandidate, strict) || strict > 0 && c.followed && subs >= subsPerTen {
-				continue
+			full := rule.strict > 0 && c.followed && subs >= subsPerTen
+			if !full && (!rule.unknown || c.unknown()) && !near(recent, c.ShortCandidate, rule.strict) {
+				return i
 			}
-			if strict == 2 && explore && !c.unknown() {
-				continue
-			}
-			return i
 		}
 	}
 	return -1
@@ -233,11 +233,6 @@ func near(recent []ShortCandidate, c ShortCandidate, strict int) bool {
 	kind := c.kind()
 	if strict < 2 || kind == "" {
 		return false
-	}
-	for _, r := range last(recent, subjectGap) {
-		if r.kind() == kind {
-			return true
-		}
 	}
 	same := 0
 	for _, r := range last(recent, subjectWindow-1) {
