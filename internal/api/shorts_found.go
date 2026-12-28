@@ -22,7 +22,9 @@ const (
 	// Each round starts anew for anyone twice, then follows Shorts found before.
 	foundStarts  = 2
 	foundFollows = 3
-	foundGain    = 0.25
+	// foundGain is that of the first of a shelf: what YouTube itself chose to play is liked more than what a hashtag
+	// brings.
+	foundGain = 1
 )
 
 // foundShort is a Short YouTube plays to anyone, with no subject known.

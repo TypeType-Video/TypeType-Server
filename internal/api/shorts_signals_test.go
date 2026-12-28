@@ -139,12 +139,28 @@ func TestWhatIsOfferedHoldsSomeOfEverySubject(t *testing.T) {
 		cands = append(cands, shortsOf(fmt.Sprintf("s%02d", i), 20)...)
 	}
 	count := map[string]int{}
-	got := offeredShorts(cands, []string{"wood"}, rand.New(rand.NewPCG(3, 4)))
+	got := offeredShorts(cands, []string{"wood"}, false, rand.New(rand.NewPCG(3, 4)))
 	for _, c := range got {
 		count[c.Subject]++
 	}
 	if len(got) != shortsOffered || count["wood"] < wantedOffered || len(count) != 41 {
 		t.Errorf("%d offered, %d of what was asked, %d subjects", len(got), count["wood"], len(count))
+	}
+}
+
+func TestTheSubjectsAnyoneGetsComeLastForSomeoneKnown(t *testing.T) {
+	cands := append(shortsOf("wood", 400), shortsOf("cats", 400)...)
+	for _, c := range shortsOf("found", 90) {
+		c.Subject = ""
+		cands = append(cands, c)
+	}
+	count := map[string]int{}
+	got := offeredShorts(cands, []string{"wood"}, true, rand.New(rand.NewPCG(3, 4)))
+	for _, c := range got {
+		count[c.Subject]++
+	}
+	if len(got) != shortsOffered || count["wood"] < wantedOffered || count[""] != 90 {
+		t.Errorf("%d offered, %d of what was asked, %d found, %d of the rest", len(got), count["wood"], count[""], count["cats"])
 	}
 }
 

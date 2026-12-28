@@ -94,9 +94,10 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 		return nil, false
 	}
 	cands = append(slices.Clip(cands), g.s.shelves.atHand(cands)...)
-	offered := offeredShorts(recommend.EligibleShorts(cands, taste, profile, visit.Served), wanted, visit.Rand)
+	watches := g.watches(r.Context(), taste.Last, now)
+	offered := offeredShorts(recommend.EligibleShorts(cands, taste, profile, visit.Served), wanted, len(watches) >= knownEnough, visit.Rand)
 	req := recommender.ShortsRequest{Now: now.UnixMilli(), Seed: visit.Rand.Int64N(1 << 53), Limit: limit, Interests: g.interests(taste, now),
-		Hidden: g.hidden(r.Context()), Watches: g.watches(r.Context(), taste.Last, now), Finished: g.finished(starts, len(taste.Last)),
+		Hidden: g.hidden(r.Context()), Watches: watches, Finished: g.finished(starts, len(taste.Last)),
 		Recent: []recommender.Short{}, Candidates: []recommender.Short{}, Memory: g.memory(taste)}
 	by := make(map[string]recommend.ShortCandidate, len(offered))
 	for _, c := range offered {
@@ -140,11 +141,12 @@ func offeredShort(c recommend.ShortCandidate, p *recommend.Profile) recommender.
 }
 
 // offeredShare is how many Shorts a source may offer for one of each subject: some hold many subjects at once.
-var offeredShare = map[recommend.Source]int{recommend.Exploration: 10, recommend.Theme: 6, recommend.Subscription: 3}
+var offeredShare = map[recommend.Source]int{recommend.Exploration: 60, recommend.Theme: 6, recommend.Subscription: 3}
 
 // offeredShorts draws what the recommender looks at, some of every subject: another choice at each page, so two visits
-// differ.
-func offeredShorts(cands []recommend.ShortCandidate, wanted []string, luck *rand.Rand) []recommend.ShortCandidate {
+// differ. The subjects anyone gets only fill what is left once someone is known: what they bring is liked half as often as
+// what comes from their own interests, and less than what YouTube plays to anyone.
+func offeredShorts(cands []recommend.ShortCandidate, wanted []string, known bool, luck *rand.Rand) []recommend.ShortCandidate {
 	luck.Shuffle(len(cands), func(i, j int) { cands[i], cands[j] = cands[j], cands[i] })
 	asked := map[string]bool{}
 	for _, name := range wanted {
@@ -153,6 +155,11 @@ func offeredShorts(cands []recommend.ShortCandidate, wanted []string, luck *rand
 	var out, rest []recommend.ShortCandidate
 	for _, c := range cands {
 		if len(out) < wantedOffered && (asked[c.Subject] || asked[c.Video.UploaderURL]) {
+			// Its place on the shelf says nothing to someone who asked for it, unless the subject is as wide as #comedy,
+			// where most Shorts only want to be seen.
+			if c.Subject != "" && !slices.Contains(shortsSubjects, c.Subject) {
+				c.Gain = foundGain
+			}
 			out = append(out, c)
 		} else {
 			rest = append(rest, c)
@@ -169,6 +176,9 @@ func offeredShorts(cands []recommend.ShortCandidate, wanted []string, luck *rand
 			group, share = "source "+strconv.Itoa(int(c.Source)), offeredShare[c.Source]
 		}
 		turns[i] = turn{c, taken[group] / max(share, 1)}
+		if known && c.Subject != "" {
+			turns[i].at += shortsOffered
+		}
 		taken[group]++
 	}
 	sort.SliceStable(turns, func(i, j int) bool { return turns[i].at < turns[j].at })
