@@ -20,6 +20,7 @@ const (
 	Trending
 	Theme
 	Exploration
+	Neighbour
 )
 
 type Intent int

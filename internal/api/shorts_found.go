@@ -78,7 +78,7 @@ func (b *shortsShelves) keepFound(kept []foundShort) shelf {
 	for i, f := range kept {
 		items[i] = f.Video
 	}
-	l := shelf{shorts: readShelf(items, "", func(int) float64 { return foundGain }), until: time.Now().Add(shelfInMemory)}
+	l := shelf{shorts: readShelf(items, recommend.Exploration, "", playedGain), until: time.Now().Add(shelfInMemory)}
 	b.read.Put(foundKey, l)
 	return l
 }

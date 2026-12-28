@@ -22,6 +22,7 @@ const (
 	fromChannels
 	fromPlayer
 	fromCards
+	fromNext
 	sources
 )
 
@@ -32,6 +33,7 @@ const (
 	ofAsks budget = iota
 	ofFeeds
 	ofSearches
+	ofNext
 	budgets
 )
 
@@ -41,6 +43,8 @@ func (from shortsSource) budget() (budget, int) {
 		return ofFeeds, feedsPerHour
 	case fromThisWeek:
 		return ofSearches, searchesPerHour
+	case fromNext:
+		return ofNext, nextPerHour
 	}
 	return ofAsks, asksPerHour
 }
@@ -71,6 +75,12 @@ func (b *shortsShelves) allowed(from shortsSource, now time.Time) bool {
 	return true
 }
 
+func (b *shortsShelves) refused(from shortsSource, now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return now.Before(b.resting[from.door()])
+}
+
 func (b *shortsShelves) failed(from shortsSource, err error) {
 	b.s.Log.Warn("shorts source failed", "source", int(from), "err", err)
 	m := err.Error()
@@ -82,6 +92,11 @@ func (b *shortsShelves) failed(from shortsSource, err error) {
 }
 
 func isChannel(name string) bool { return strings.HasPrefix(name, "https://") }
+
+// nextTo names the shelf of what YouTube plays after the newest Short of a channel.
+func nextTo(channel string) string { return "next to " + channel }
+
+func isNext(name string) bool { return strings.HasPrefix(name, nextTo("https://")) }
 
 // load asks YouTube for a shelf, or for the page after what it holds. False when nothing came.
 func (b *shortsShelves) load(ctx context.Context, name string, before storedShelf, more bool) (storedShelf, bool) {
@@ -96,6 +111,12 @@ func (b *shortsShelves) load(ctx context.Context, name string, before storedShel
 		got, err := b.s.YT.NewestShorts(ctx, name)
 		if err != nil {
 			b.failed(fromChannels, err)
+			return before, false
+		}
+		items = append(got, before.Items...)
+	case isNext(name):
+		got := b.nextOf(ctx, strings.TrimPrefix(name, nextTo("")))
+		if len(got) == 0 {
 			return before, false
 		}
 		items = append(got, before.Items...)
@@ -133,6 +154,22 @@ func (b *shortsShelves) load(ctx context.Context, name string, before storedShel
 		after.Next = ""
 	}
 	return after, true
+}
+
+// nextOf follows what the channel published, never what someone watched. It brings three times as many channels people come
+// to like as the subjects do.
+func (b *shortsShelves) nextOf(ctx context.Context, channel string) []youtube.VideoItem {
+	newest, now := b.at(ctx, channel).shorts, time.Now()
+	// Ids without their cards are of no use.
+	if len(newest) == 0 || b.refused(fromCards, now) || !b.allowed(fromNext, now) {
+		return nil
+	}
+	ids, err := b.s.YT.ShortsAfter(ctx, store.VideoID(newest[0].Video.URL))
+	if err != nil {
+		b.failed(fromNext, err)
+		return nil
+	}
+	return b.cards(ctx, ids)
 }
 
 // pageOf reads a page of the hashtag, or a search when there is no such hashtag.

@@ -23,8 +23,13 @@ func (b *shortsShelves) gather(ctx context.Context, liked []string, seen map[uin
 		more bool
 	}
 	var empty, low, old []order
-	for _, name := range append(append([]string(nil), liked...), shuffledSubjects()[:drawnSubjects]...) {
+	names := append(append([]string(nil), liked...), shuffledSubjects()[:drawnSubjects]...)
+	for i := 0; i < len(names); i++ {
+		name := names[i]
 		l := b.at(ctx, name)
+		if isChannel(name) && len(l.shorts) > 0 {
+			names = append(names, nextTo(name))
+		}
 		left := 0
 		for _, c := range l.shorts {
 			if !seen[c.Key] {
@@ -44,12 +49,15 @@ func (b *shortsShelves) gather(ctx context.Context, liked []string, seen map[uin
 	found, finding := b.found(ctx, foundEvery)
 	out = append(out, found...)
 	poor := len(out) < fewShorts
-	asks, feeds := asksAtOnce, feedsAtOnce
+	asks, feeds, nexts := asksAtOnce, feedsAtOnce, nextAtOnce
 	waiting := []<-chan struct{}{}
 	for _, o := range slices.Concat(empty, low, old) {
 		left := &asks
-		if isChannel(o.name) {
+		switch {
+		case isChannel(o.name):
 			left = &feeds
+		case isNext(o.name):
+			left = &nexts
 		}
 		if *left > 0 {
 			*left--

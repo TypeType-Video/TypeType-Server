@@ -23,11 +23,14 @@ const (
 	feedsPerHour = 1200
 	// The search serves people first: YouTube turns an exit away when too much is asked of it.
 	searchesPerHour = 60
+	// What follows the Shorts of a channel is liked by fewer people than a subject, for as many requests.
+	nextPerHour = 60
 	// The interests of one person are many and shared by few: with so many Shorts of the week, the hashtag waits until
 	// they have been seen.
 	enoughThisWeek = 15
 	firstPage      = "first"
 	feedsAtOnce    = 8
+	nextAtOnce     = 2
 	// drawnSubjects is how many subjects a page explores besides the liked ones.
 	drawnSubjects = 12
 	// A shelf with fewer than shelfLow Shorts left for someone gets another page, shelfDeepest Shorts at most.
@@ -74,7 +77,7 @@ func newShortsShelves(s *Server) *shortsShelves {
 func shelfKey(name string) string { return publicCacheKey("shorts-shelf", name) }
 
 // readShelf leaves out a Short whose title says nothing, or only hashtags: nobody's taste could tell it from another.
-func readShelf(items []youtube.VideoItem, subject string, gain func(rank int) float64) []recommend.ShortCandidate {
+func readShelf(items []youtube.VideoItem, from recommend.Source, subject string, gain func(rank int) float64) []recommend.ShortCandidate {
 	out := make([]recommend.ShortCandidate, 0, len(items))
 	for i, v := range items {
 		if recommend.Nameless(v.Title) {
@@ -84,20 +87,25 @@ func readShelf(items []youtube.VideoItem, subject string, gain func(rank int) fl
 			v.URL = "https://www.youtube.com/shorts/" + id
 		}
 		v.IsShortFormContent = true
-		out = append(out, recommend.NewShortCandidate(v, recommend.Exploration, subject, gain(i)))
+		out = append(out, recommend.NewShortCandidate(v, from, subject, gain(i)))
 	}
 	return out
 }
 
 func subjectGain(rank int) float64 { return 1 / (1 + float64(rank)/10) }
 
+func playedGain(int) float64 { return foundGain }
+
 func (b *shortsShelves) keep(name string, stored storedShelf) shelf {
-	// What a channel shows is judged by its titles: the channel itself is already known to be liked.
-	subject := name
-	if isChannel(name) {
+	from, subject, gain := recommend.Exploration, name, subjectGain
+	switch {
+	case isChannel(name):
+		// What a channel shows is judged by its titles: the channel itself is already known to be liked.
 		subject = ""
+	case isNext(name):
+		from, subject, gain = recommend.Neighbour, "", playedGain
 	}
-	l := shelf{shorts: readShelf(stored.Items, subject, subjectGain), until: time.Now().Add(shelfInMemory),
+	l := shelf{shorts: readShelf(stored.Items, from, subject, gain), until: time.Now().Add(shelfInMemory),
 		stale: time.Now().UnixMilli() > stored.Until, deeper: stored.Next != "" && len(stored.Items) < shelfDeepest}
 	b.read.Put(name, l)
 	return l

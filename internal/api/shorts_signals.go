@@ -151,7 +151,7 @@ func offeredShort(c recommend.ShortCandidate, p *recommend.Profile) recommender.
 }
 
 // offeredShare is how many Shorts a source may offer for one of each subject: some hold many subjects at once.
-var offeredShare = map[recommend.Source]int{recommend.Exploration: 60, recommend.Theme: 6, recommend.Subscription: 3}
+var offeredShare = map[recommend.Source]int{recommend.Exploration: 60, recommend.Neighbour: 60, recommend.Theme: 6, recommend.Subscription: 3}
 
 // offeredShorts draws what the recommender looks at, some of every subject: another choice at each page, so two visits
 // differ. The subjects anyone gets only fill what is left once someone is known: what they bring is liked half as often as

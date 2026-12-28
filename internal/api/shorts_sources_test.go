@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"typetype.dev/server/internal/recommend"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -105,8 +106,46 @@ func TestAnOldShortNobodyWatchedIsLeftOut(t *testing.T) {
 
 func TestAShortNamedByHashtagsAloneIsNotOffered(t *testing.T) {
 	kept := readShelf([]youtube.VideoItem{{URL: "https://www.youtube.com/shorts/aaaaaaaaaaa", Title: "#funny #gaming"},
-		{URL: "https://www.youtube.com/shorts/bbbbbbbbbbb", Title: "Best spawn trap #gaming"}}, "gaming", subjectGain)
+		{URL: "https://www.youtube.com/shorts/bbbbbbbbbbb", Title: "Best spawn trap #gaming"}}, recommend.Exploration, "gaming", subjectGain)
 	if len(kept) != 1 || kept[0].Video.Title != "Best spawn trap #gaming" {
 		t.Fatalf("%d kept", len(kept))
+	}
+}
+
+// aChannel publishes one Short, and YouTube plays another channel's after it.
+type aChannel struct{ *fakeShorts }
+
+func (f aChannel) RoundTrip(r *http.Request) (*http.Response, error) {
+	answer := func(s string) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(s)), Request: r}, nil
+	}
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/feeds/"):
+		return answer(`<feed><title>C</title><entry><videoId>newestshort</videoId><title>New bench</title><published>2026-12-28T10:00:00+00:00</published></entry></feed>`)
+	case strings.HasSuffix(r.URL.Path, "/reel/reel_watch_sequence"):
+		return answer(`{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"newestshort"}}},{"command":{"reelWatchEndpoint":{"videoId":"aaaaaaaaaaa"}}}]}`)
+	}
+	return f.fakeShorts.RoundTrip(r)
+}
+
+func TestWhatFollowsALikedChannelIsOfferedToo(t *testing.T) {
+	f := &fakeShorts{}
+	b := shelvesAgainst(t, f)
+	b.s.YT = youtube.NewClientWithHTTP(&http.Client{Transport: aChannel{f}})
+	channel := "https://www.youtube.com/channel/UC" + contentPlaybackNonce()
+	if _, ok := b.load(t.Context(), nextTo(channel), storedShelf{}, false); ok {
+		t.Error("nothing is known of the channel yet")
+	}
+	<-b.fill(channel, false)
+	b.resting[fromCards] = time.Now().Add(time.Minute)
+	if _, ok := b.load(t.Context(), nextTo(channel), storedShelf{}, false); ok || b.asked[ofNext] > 0 {
+		t.Error("nothing is asked while YouTube refuses the cards")
+	}
+	b.resting[fromCards] = time.Time{}
+	b.gather(t.Context(), []string{channel}, nil)
+	<-b.fill(nextTo(channel), false)
+	l := b.at(t.Context(), nextTo(channel))
+	if len(l.shorts) != 1 || !strings.HasSuffix(l.shorts[0].Video.URL, "aaaaaaaaaaa") || l.shorts[0].Source != recommend.Neighbour || l.shorts[0].Subject != "" {
+		t.Fatalf("%+v", l.shorts)
 	}
 }
