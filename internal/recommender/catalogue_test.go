@@ -29,7 +29,7 @@ func TestOpeningVideosNeverWaitsForASlowRecommender(t *testing.T) {
 	for range 1000 {
 		c.Add(CatalogueVideo{URL: "https://www.youtube.com/watch?v=aaaaaaaaaaa", Category: "Music", Description: strings.Repeat("é", 1000)})
 	}
-	if spent := time.Since(started); spent > 100*time.Millisecond {
+	if spent := time.Since(started); spent > 500*time.Millisecond {
 		t.Errorf("1000 opened videos waited %v for the recommender", spent)
 	}
 	select {

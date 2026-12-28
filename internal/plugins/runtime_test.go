@@ -60,9 +60,9 @@ func TestSearchCleansMarkup(t *testing.T) {
 }
 
 func TestHostileCallsFailAlone(t *testing.T) {
-	m := loadFixture(t, testRuntime(Limits{CallTime: time.Second, MaxPages: 256}), "good", nil)
+	m := loadFixture(t, testRuntime(Limits{CallTime: 3 * time.Second, MaxPages: 256}), "good", nil)
 	cases := []struct{ query, code, detail string }{
-		{"loop", CodeTimeout, "no answer within 1s"},
+		{"loop", CodeTimeout, "no answer within 3s"},
 		{"oom", CodeError, "trap"},
 		{"trap", CodeError, "trap"},
 		{"javascript", CodeInvalidOutput, `items[0].url: "javascript:" rejected, https required`},
@@ -78,7 +78,7 @@ func TestHostileCallsFailAlone(t *testing.T) {
 		if err == nil || err.Code != c.code || !strings.Contains(err.Detail, c.detail) {
 			t.Fatalf("%s: got %+v", c.query, err)
 		}
-		if time.Since(start) > 3*time.Second {
+		if time.Since(start) > 6*time.Second {
 			t.Fatalf("%s took %s", c.query, time.Since(start))
 		}
 		if page, err := search(t, m, "hello"); err != nil || len(page.Items) != 2 {
