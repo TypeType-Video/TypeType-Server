@@ -73,7 +73,9 @@ const (
 	slowMost = 3.0
 	// skipCounts weighs a skip more than a viewing: it is rarer and says more. With a month of memory instead
 	// of a week, it foretold viewings better (2026-12-28).
-	skipCounts   = 2.0
+	skipCounts = 2.5
+	// changeOfMind has a skip take a fifth from all that was liked of a subject before, and a refusal four fifths.
+	changeOfMind = 0.4
 	slowHalfLife = 30 * 24 * 3600 * 1000
 	keptWords    = 400
 	keptPairs    = 200
@@ -145,6 +147,11 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 	gain := t.liking(w)
 	if gain == 0 {
 		return
+	}
+	if s, ok := t.Subjects[w.Subject]; ok && gain < 0 {
+		left := max(0, 1+changeOfMind*gain)
+		s.Slow, s.Fast = min(s.Slow, left*s.Slow), min(s.Fast, left*s.Fast)
+		t.Subjects[w.Subject] = s
 	}
 	if gain < 0 && !w.Refused {
 		gain *= skipCounts

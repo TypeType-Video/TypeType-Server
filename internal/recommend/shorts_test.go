@@ -277,3 +277,20 @@ func TestALikedSubjectMayFollowItself(t *testing.T) {
 		t.Errorf("wood after wood %d times for %d people, up to %d in ten", together, people, most)
 	}
 }
+
+func TestARefusalTakesBackWhatWasLiked(t *testing.T) {
+	now := time.Now().UnixMilli()
+	taste := func(refused bool, watched float64) float64 {
+		s := NewShortsTaste()
+		w := ShortWatch{URL: "https://www.youtube.com/shorts/aaaaaaaaaaa", Subject: "wood", Duration: 30, Watched: 30, At: now}
+		for range 20 {
+			s.Learn(w)
+		}
+		w.Watched, w.Refused = watched, refused
+		s.Learn(w)
+		return s.slow(s.Subjects["wood"], now)
+	}
+	if kept, skipped, refused := taste(false, 30), taste(false, 1), taste(true, 0); skipped >= kept || refused > 0 {
+		t.Errorf("wood weighs %.2f, %.2f once skipped, %.2f once refused", kept, skipped, refused)
+	}
+}
