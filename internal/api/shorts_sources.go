@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -57,11 +58,16 @@ func (from shortsSource) door() shortsSource {
 	return from
 }
 
+// nameless is a source that gives IDs alone, of no use while YouTube refuses the cards.
+func (from shortsSource) nameless() bool {
+	return from == fromTags || from == fromPlayer || from == fromNext
+}
+
 // allowed counts the requests of the whole server against its hour, and none goes to a source that refuses.
 func (b *shortsShelves) allowed(from shortsSource, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if now.Before(b.resting[from.door()]) {
+	if now.Before(b.resting[from.door()]) || from.nameless() && now.Before(b.resting[fromCards]) {
 		return false
 	}
 	if now.Sub(b.hour) >= time.Hour {
@@ -75,16 +81,10 @@ func (b *shortsShelves) allowed(from shortsSource, now time.Time) bool {
 	return true
 }
 
-func (b *shortsShelves) refused(from shortsSource, now time.Time) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return now.Before(b.resting[from.door()])
-}
-
 func (b *shortsShelves) failed(from shortsSource, err error) {
 	b.s.Log.Warn("shorts source failed", "source", int(from), "err", err)
 	m := err.Error()
-	if strings.Contains(m, " 403 ") || strings.Contains(m, " 429 ") {
+	if errors.Is(err, youtube.ErrTired) || strings.Contains(m, " 403 ") || strings.Contains(m, " 429 ") || strings.Contains(m, "ENHANCE_YOUR_CALM") {
 		b.mu.Lock()
 		b.resting[from.door()] = time.Now().Add(neighboursRest)
 		b.mu.Unlock()
@@ -159,9 +159,8 @@ func (b *shortsShelves) load(ctx context.Context, name string, before storedShel
 // nextOf follows what the channel published, never what someone watched. It brings three times as many channels people come
 // to like as the subjects do.
 func (b *shortsShelves) nextOf(ctx context.Context, channel string) []youtube.VideoItem {
-	newest, now := b.at(ctx, channel).shorts, time.Now()
-	// Ids without their cards are of no use.
-	if len(newest) == 0 || b.refused(fromCards, now) || !b.allowed(fromNext, now) {
+	newest := b.at(ctx, channel).shorts
+	if len(newest) == 0 || !b.allowed(fromNext, time.Now()) {
 		return nil
 	}
 	ids, err := b.s.YT.ShortsAfter(ctx, store.VideoID(newest[0].Video.URL))
@@ -193,7 +192,8 @@ func (b *shortsShelves) tagged(ctx context.Context, name, page string) ([]youtub
 		b.failed(fromTags, err)
 		return nil, "", false
 	}
-	return b.named(ctx, items), next, true
+	got := b.named(ctx, items)
+	return got, next, len(got) > 0 || len(items) == 0
 }
 
 func (b *shortsShelves) searched(ctx context.Context, name string) ([]youtube.VideoItem, bool) {

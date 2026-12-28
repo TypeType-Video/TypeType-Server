@@ -1,6 +1,7 @@
 package youtube
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -67,6 +68,20 @@ func TestShortCards(t *testing.T) {
 	}
 	if v := got[0]; v.URL != WatchURL("aaaaaaaaaaa") || v.UploaderName != "Someone" || v.Duration != 29 || !v.IsShortFormContent {
 		t.Errorf("wrong card: %+v", v)
+	}
+}
+
+func TestAnExitThatAskedTooMuchIsToldApart(t *testing.T) {
+	status := 204
+	c := NewClientWithHTTP(&http.Client{Transport: routes{"/watch_videos": func(r *http.Request) *http.Response {
+		return &http.Response{StatusCode: status, Header: http.Header{"Location": {"https://www.youtube.com/watch?v=aaaaaaaaaaa"}}, Body: http.NoBody, Request: r}
+	}}})
+	if _, err := c.ShortCards(t.Context(), []string{"aaaaaaaaaaa"}); !errors.Is(err, ErrTired) {
+		t.Errorf("an empty answer is %v", err)
+	}
+	status = 303
+	if _, err := c.ShortCards(t.Context(), []string{"aaaaaaaaaaa"}); err == nil || errors.Is(err, ErrTired) {
+		t.Errorf("unknown videos are %v", err)
 	}
 }
 

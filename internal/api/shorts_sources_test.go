@@ -149,3 +149,32 @@ func TestWhatFollowsALikedChannelIsOfferedToo(t *testing.T) {
 		t.Fatalf("%+v", l.shorts)
 	}
 }
+
+func TestShelvesWaitWhileYouTubeRefusesTheCards(t *testing.T) {
+	for _, status := range []int{http.StatusNoContent, http.StatusForbidden} {
+		f := &fakeShorts{}
+		b := shelvesAgainst(t, f)
+		b.s.YT = youtube.NewClientWithHTTP(&http.Client{Transport: withoutCards{f, status}})
+		name := "chess" + contentPlaybackNonce()
+		b.resting[fromSearch] = time.Now().Add(time.Hour)
+		if after, ok := b.load(t.Context(), name, storedShelf{}, false); ok {
+			t.Errorf("status %d: an empty shelf of %d is kept", status, len(after.Items))
+		}
+		asked := f.asked.Load()
+		if _, ok := b.load(t.Context(), name, storedShelf{}, false); ok || f.asked.Load() != asked {
+			t.Errorf("status %d: YouTube is asked again at once", status)
+		}
+	}
+}
+
+type withoutCards struct {
+	*fakeShorts
+	status int
+}
+
+func (f withoutCards) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/watch_videos" {
+		return &http.Response{StatusCode: f.status, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	}
+	return f.fakeShorts.RoundTrip(r)
+}

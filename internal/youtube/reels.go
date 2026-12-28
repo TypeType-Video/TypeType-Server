@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,6 +17,8 @@ const maxCards = 50
 var (
 	errNoList     = errors.New("YouTube made no list of these videos")
 	errNoSequence = errors.New("YouTube started no Shorts")
+	// ErrTired is YouTube answering nothing to an exit that asked too much, where it would redirect even unknown videos.
+	ErrTired = errors.New("YouTube wants fewer requests")
 )
 
 // reelParams asks for what follows a Short, with nothing about who watches.
@@ -113,6 +116,9 @@ func (c *Client) unnamedList(ctx context.Context, ids []string) (string, error) 
 	}
 	res.Body.Close()
 	c.noteStatus(res.StatusCode)
+	if res.StatusCode/100 != 3 {
+		return "", fmt.Errorf("%w: status %d for a list", ErrTired, res.StatusCode)
+	}
 	to, err := url.Parse(res.Header.Get("Location"))
 	if err != nil || to.Query().Get("list") == "" {
 		return "", errNoList
