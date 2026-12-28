@@ -58,6 +58,7 @@ type Server struct {
 	acceptance       *acceptance
 	recs             *recPools
 	shelves          *shortsShelves
+	pictures         *shortsPictures
 	rec              *recRelay
 	subs             *subtitles
 	deArrow          *dearrow
@@ -125,6 +126,7 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv.startGuestPurge()
 	srv.recs = newRecPools(srv)
 	srv.shelves = newShortsShelves(srv)
+	srv.pictures = newShortsPictures(srv)
 	srv.rec = newRecRelay(srv)
 	srv.subs = newSubtitles(srv)
 	srv.deArrow = newDeArrow(srv)

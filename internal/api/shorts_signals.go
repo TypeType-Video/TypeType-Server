@@ -111,6 +111,7 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 	if !ok {
 		return nil, false
 	}
+	g.s.pictures.bring(answer.Pictures, by)
 	var picked []recommend.ShortCandidate
 	for _, v := range answer.Videos {
 		if c, known := by[v.URL]; known && len(picked) < limit {
@@ -136,7 +137,7 @@ func (g *shortsGuide) interests(taste *recommend.ShortsTaste, now time.Time) []s
 
 func offeredShort(c recommend.ShortCandidate, p *recommend.Profile) recommender.Short {
 	v := c.Video
-	return recommender.Short{URL: v.URL, Title: v.Title, ChannelURL: v.UploaderURL, Subject: c.Subject, Gain: c.Gain, Views: v.ViewCount,
+	return recommender.Short{URL: v.URL, Key: c.Key, Title: v.Title, ChannelURL: v.UploaderURL, Subject: c.Subject, Gain: c.Gain, Views: v.ViewCount,
 		Uploaded: v.Uploaded, Followed: p.Subscriptions[v.UploaderURL]}
 }
 
@@ -206,7 +207,7 @@ func (g *shortsGuide) watches(ctx context.Context, last []recommend.KeptWatch, n
 			continue
 		}
 		out = append(out, recommender.ShortWatch{Title: w.Title, ChannelURL: w.Channel, Subject: w.Subject, Duration: w.Duration,
-			Watched: w.Watched, Refused: w.Refused, At: w.At})
+			Watched: w.Watched, Refused: w.Refused, At: w.At, Key: w.Key})
 	}
 	return out
 }

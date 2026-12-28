@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -32,6 +33,7 @@ type ShortWatch struct {
 	Watched    float64 `json:"watched_s"`
 	Refused    bool    `json:"refused,omitempty"`
 	At         int64   `json:"at"`
+	Key        uint32  `json:"key,omitempty"`
 }
 
 type FinishedVideo struct {
@@ -41,6 +43,7 @@ type FinishedVideo struct {
 
 type Short struct {
 	URL        string  `json:"url"`
+	Key        uint32  `json:"key,omitempty"`
 	Title      string  `json:"title"`
 	ChannelURL string  `json:"channel_url"`
 	Subject    string  `json:"subject,omitempty"`
@@ -59,6 +62,19 @@ type ShortsAnswer struct {
 	Channels []string `json:"channels"`
 	// Memory is empty while there is nothing new to keep.
 	Memory string `json:"memory"`
+	// Pictures names the candidates it would like to see.
+	Pictures []string `json:"pictures"`
+}
+
+// ShortPictures are a few moments of a Short, as JPEG, under the key the requests give it.
+type ShortPictures struct {
+	Key    uint32   `json:"key"`
+	Frames [][]byte `json:"frames"`
+}
+
+// Whole is false when a moment is missing.
+func (s ShortPictures) Whole() bool {
+	return !slices.ContainsFunc(s.Frames, func(f []byte) bool { return len(f) == 0 })
 }
 
 const (
@@ -128,6 +144,19 @@ func (s *Shorts) Next(ctx context.Context, req ShortsRequest) (ShortsAnswer, boo
 	s.metrics.ShortsPages.Add(1)
 	s.metrics.ShortsMillis.Add(time.Since(started).Milliseconds())
 	return out, true
+}
+
+// Pictures hands over what the recommender asked to see. It reads them in its own time, and does without the ones that
+// get lost.
+func (s *Shorts) Pictures(ctx context.Context, shorts []ShortPictures) {
+	body, err := json.Marshal(map[string][]ShortPictures{"shorts": shorts})
+	if err != nil {
+		return
+	}
+	status, _, failure := s.client.send(ctx, http.MethodPost, "/v1/shorts/pictures", body, s.client.cfg.RequestTimeout)
+	if failure != "" || status != http.StatusNoContent {
+		s.log.Debug("pictures of Shorts not taken", "status", status, "failure", failure)
+	}
 }
 
 func (s *Shorts) told(started time.Time, status int, failure string) {
