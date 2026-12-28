@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,9 @@ func TestATasteLearntWithoutTheRecommenderIsNotLostToIt(t *testing.T) {
 	if len(sent.Watches) != 5 || len(sent.Interests) != 2 || sent.Interests[1] != "wood" {
 		t.Errorf("sent %d viewings and the interests %v", len(sent.Watches), sent.Interests)
 	}
+	if len(sent.Channels) != 30 || slices.ContainsFunc(sent.Channels, func(c string) bool { return !strings.Contains(c, "wood") }) {
+		t.Errorf("sent the channels %v", sent.Channels)
+	}
 	only := tasteOf(shortsOf("wood", 5))
 	only.Last = only.Last[4:]
 	choose(t, guideAgainst(t, recommender.Settings{}.Normalized(), answer), shortsOf("cats", 5), nil, only)
@@ -105,8 +109,8 @@ func TestATasteLearntWithoutTheRecommenderIsNotLostToIt(t *testing.T) {
 		t.Errorf("nothing to add must be an empty list, not %#v", sent.Interests)
 	}
 	choose(t, guideAgainst(t, recommender.Settings{ExcludedItems: []string{"video:x"}}, answer), shortsOf("cats", 5), nil, taste)
-	if len(sent.Interests) != 0 {
-		t.Errorf("someone who left viewings out sent %v", sent.Interests)
+	if len(sent.Interests)+len(sent.Channels) != 0 {
+		t.Errorf("someone who left viewings out sent %v and %v", sent.Interests, sent.Channels)
 	}
 	choose(t, guideAgainst(t, recommender.Settings{}, answer), shortsOf("cats", 5), nil, tasteOf(shortsOf("wood", 30)))
 	if len(sent.Interests) != 0 {

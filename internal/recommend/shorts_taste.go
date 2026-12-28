@@ -77,7 +77,9 @@ const (
 	slowHalfLife = 30 * 24 * 3600 * 1000
 	keptWords    = 400
 	keptPairs    = 200
-	keptChannels = 200
+	keptSubjects = 200
+	// Those of the last days alone are more than two hundred.
+	keptChannels = 600
 	keptSeen     = 4000
 	keptLast     = 300
 	keptTitle    = 120
@@ -179,7 +181,7 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 	trim(t.Words, keptWords)
 	trim(t.Pairs, keptPairs)
 	trim(t.Channels, keptChannels)
-	trim(t.Subjects, keptChannels)
+	trim(t.Subjects, keptSubjects)
 }
 
 // Keep adds viewings to the last ones, the oldest leaving first.

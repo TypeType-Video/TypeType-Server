@@ -21,6 +21,7 @@ type ShortsRequest struct {
 	Candidates []Short         `json:"candidates"`
 	Interests  []string        `json:"interests"`
 	Hidden     []string        `json:"hidden"`
+	Channels   []string        `json:"channels,omitempty"`
 	// Memory is what an earlier answer said to keep.
 	Memory string `json:"memory,omitempty"`
 }

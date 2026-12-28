@@ -61,9 +61,22 @@ func (t *ShortsTaste) LikedBefore(n int, now int64) []string {
 
 // LikedChannels are up to n channels whose Shorts were liked, the most liked first.
 func (t *ShortsTaste) LikedChannels(n int, now int64) []string {
+	return t.channelsLiked(n, 0.45, now, nil)
+}
+
+// ChannelsLikedBefore are the liked channels that none of the viewings still kept comes from.
+func (t *ShortsTaste) ChannelsLikedBefore(n int, now int64) []string {
+	told := map[string]bool{}
+	for _, w := range t.Last {
+		told[w.Channel] = true
+	}
+	return t.channelsLiked(n, 0.1, now, told)
+}
+
+func (t *ShortsTaste) channelsLiked(n int, least float64, now int64, but map[string]bool) []string {
 	var out []string
 	for name := range t.Channels {
-		if t.liked(t.Channels, name, now) >= 0.45 && strings.Contains(name, "youtube.com/") {
+		if !but[name] && t.liked(t.Channels, name, now) >= least && strings.Contains(name, "youtube.com/") {
 			out = append(out, name)
 		}
 	}

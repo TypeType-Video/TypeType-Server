@@ -27,6 +27,8 @@ const (
 	wantedMost  = 8
 	// wantedChannels are drawn anew at each page: only some of them are asked for, the others are there already.
 	wantedChannels = 24
+	// channelsBefore is how many channels liked before the last viewings the recommender may ask for again.
+	channelsBefore = 60
 	shortsHistory  = recommender.CatShortsHistory
 )
 
@@ -99,6 +101,9 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 	req := recommender.ShortsRequest{Now: now.UnixMilli(), Seed: visit.Rand.Int64N(1 << 53), Limit: limit, Interests: g.interests(taste, now),
 		Hidden: g.hidden(r.Context()), Watches: watches, Finished: g.finished(starts, len(taste.Last)),
 		Recent: []recommender.Short{}, Candidates: []recommender.Short{}, Memory: g.memory(taste)}
+	if g.toldAll() {
+		req.Channels = taste.ChannelsLikedBefore(channelsBefore, now.UnixMilli())
+	}
 	by := make(map[string]recommend.ShortCandidate, len(offered))
 	for _, c := range offered {
 		by[c.Video.URL] = c
@@ -124,11 +129,15 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 	return picked, len(picked) > 0
 }
 
-// interests are what the person named, and what the server learnt they like before the viewings it still has. Someone who
-// left viewings out gets none of it: a taste does not say which viewing it comes from.
+// toldAll is false for someone who left viewings out: a taste does not say which viewing it comes from.
+func (g *shortsGuide) toldAll() bool {
+	return len(g.settings.ExcludedItems)+len(g.settings.IgnoredSignals)+len(g.settings.RetentionDays) == 0
+}
+
+// interests are what the person named, and what the server learnt they like before the viewings it still has.
 func (g *shortsGuide) interests(taste *recommend.ShortsTaste, now time.Time) []string {
 	named := g.settings.CustomInterests
-	if n := len(taste.Last); n >= knownEnough || n >= taste.Turn || len(g.settings.ExcludedItems)+len(g.settings.IgnoredSignals)+len(g.settings.RetentionDays) > 0 {
+	if n := len(taste.Last); n >= knownEnough || n >= taste.Turn || !g.toldAll() {
 		return named
 	}
 	// An empty list, never null: the recommender would turn the request away.
