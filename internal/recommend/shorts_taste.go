@@ -60,8 +60,10 @@ const (
 	fastMost = 1.4
 	// slowMost keeps the past weeks from outweighing what is skipped now.
 	slowMost = 3.0
-	// slowHalfLife is a week: what someone watches looks like the day before, and hardly like two weeks before.
-	slowHalfLife = 7 * 24 * 3600 * 1000
+	// skipCounts weighs a skip more than a viewing: it is rarer and says more. With a month of memory instead
+	// of a week, it foretold viewings better (2026-12-28).
+	skipCounts   = 2.0
+	slowHalfLife = 30 * 24 * 3600 * 1000
 	keptWords    = 400
 	keptChannels = 200
 	keptSeen     = 4000
@@ -129,6 +131,9 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 	gain := t.liking(w)
 	if gain == 0 {
 		return
+	}
+	if gain < 0 && !w.Refused {
+		gain *= skipCounts
 	}
 	t.Turn++
 	if l := lengthOf(w.Duration); !w.Refused && w.Watched >= glance {
