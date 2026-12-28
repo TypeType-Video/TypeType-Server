@@ -20,6 +20,8 @@ type ShortsRequest struct {
 	Candidates []Short         `json:"candidates"`
 	Interests  []string        `json:"interests"`
 	Hidden     []string        `json:"hidden"`
+	// Memory is what an earlier answer said to keep.
+	Memory string `json:"memory,omitempty"`
 }
 
 type ShortWatch struct {
@@ -55,6 +57,8 @@ type ShortsAnswer struct {
 	} `json:"videos"`
 	Subjects []string `json:"subjects"`
 	Channels []string `json:"channels"`
+	// Memory is empty while there is nothing new to keep.
+	Memory string `json:"memory"`
 }
 
 const (

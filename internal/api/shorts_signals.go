@@ -95,7 +95,7 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 	offered := offeredShorts(recommend.EligibleShorts(cands, taste, profile, visit.Served), wanted, visit.Rand)
 	req := recommender.ShortsRequest{Now: now.UnixMilli(), Seed: visit.Rand.Int64N(1 << 53), Limit: limit, Interests: g.interests(taste, now),
 		Hidden: g.hidden(r.Context()), Watches: g.watches(r.Context(), taste.Last, now), Finished: g.finished(starts, len(taste.Last)),
-		Recent: []recommender.Short{}, Candidates: []recommender.Short{}}
+		Recent: []recommender.Short{}, Candidates: []recommender.Short{}, Memory: g.memory(taste)}
 	by := make(map[string]recommend.ShortCandidate, len(offered))
 	for _, c := range offered {
 		by[c.Video.URL] = c
@@ -116,6 +116,7 @@ func (g *shortsGuide) choose(r *http.Request, cands []recommend.ShortCandidate, 
 		}
 	}
 	g.want(r.Context(), answer)
+	g.remember(r.Context(), taste, answer.Memory)
 	return picked, len(picked) > 0
 }
 

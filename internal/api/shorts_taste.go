@@ -34,17 +34,18 @@ func (s *Server) learnShorts(ctx context.Context, user string, played []recommen
 		if guided {
 			t.Keep(played)
 		} else {
-			t.Last = nil
+			t.Last, t.Memory = nil, nil
 		}
 		return true
 	})
 }
 
-// dropShortViewings leaves the taste without the viewings, for someone who no longer lets a recommender choose.
+// dropShortViewings leaves the taste without the viewings and what was made of them, for someone who no longer lets a
+// recommender choose.
 func (s *Server) dropShortViewings(ctx context.Context, user string) error {
 	_, err := s.changeShortsTaste(ctx, user, time.Now().UnixMilli(), func(t *recommend.ShortsTaste) bool {
-		had := len(t.Last) > 0
-		t.Last = nil
+		had := len(t.Last) > 0 || t.Memory != nil
+		t.Last, t.Memory = nil, nil
 		return had
 	})
 	s.Cache.Delete(ctx, wantedKey(user))

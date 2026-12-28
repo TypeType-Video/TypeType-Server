@@ -40,6 +40,15 @@ type ShortsTaste struct {
 	New []uint32 `json:"-"`
 	// Last are the viewings themselves, kept only for the recommender to choose from.
 	Last []KeptWatch `json:"l,omitempty"`
+	// Memory is what the recommender made of all the viewings, those that left Last included.
+	Memory *ShortsMemory `json:"m,omitempty"`
+}
+
+// ShortsMemory is for the recommender alone to read. Nothing can be taken out of it, so it holds only as long as what
+// the person left out, which Without sums up, stays the same.
+type ShortsMemory struct {
+	Kept    string `json:"k"`
+	Without uint32 `json:"w,omitempty"`
 }
 
 // KeptWatch is a viewing without its address: its key is enough to leave out what the person excluded.
