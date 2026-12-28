@@ -22,10 +22,12 @@ const (
 	shortsOffered = 300
 	wantedOffered = 180
 	// knownEnough is how many viewings say enough by themselves, without what was learnt before them.
-	knownEnough   = 20
-	wantedKept    = 24 * time.Hour
-	wantedMost    = 8
-	shortsHistory = recommender.CatShortsHistory
+	knownEnough = 20
+	wantedKept  = 24 * time.Hour
+	wantedMost  = 8
+	// wantedChannels are drawn anew at each page: only some of them are asked for, the others are there already.
+	wantedChannels = 24
+	shortsHistory  = recommender.CatShortsHistory
 )
 
 // shortsGuide has the recommender choose the Shorts of one person, within what they let it know. Nil leaves the choice
@@ -76,7 +78,7 @@ func (g *shortsGuide) want(ctx context.Context, answer recommender.ShortsAnswer)
 		}
 	}
 	for _, c := range answer.Channels {
-		if strings.HasPrefix(c, "https://www.youtube.com/") && len(w.Channels) < likedChannels {
+		if strings.HasPrefix(c, "https://www.youtube.com/") && len(w.Channels) < wantedChannels {
 			w.Channels = append(w.Channels, c)
 		}
 	}

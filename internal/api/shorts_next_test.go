@@ -58,14 +58,17 @@ func TestShelvesKeepToTheirHourAndRestAlone(t *testing.T) {
 	if b.allowed(fromSearch, now) || !b.allowed(fromPlayer, now) {
 		t.Error("a refused search should rest, and only the search")
 	}
-	n := 1
-	for b.allowed(fromChannels, now) {
+	n, feeds := 1, 0
+	for b.allowed(fromTags, now) {
 		n++
 	}
-	if n != asksPerHour {
-		t.Errorf("%d requests in an hour", n)
+	for b.allowed(fromChannels, now) {
+		feeds++
 	}
-	if !b.allowed(fromChannels, now.Add(time.Hour)) {
+	if n != asksPerHour || feeds != feedsPerHour {
+		t.Errorf("%d requests and %d feeds in an hour", n, feeds)
+	}
+	if later := now.Add(time.Hour); !b.allowed(fromChannels, later) || !b.allowed(fromTags, later) {
 		t.Error("the next hour starts anew")
 	}
 }
@@ -239,11 +242,11 @@ func TestAFeedIsNotOverWhileMoreCanBeFound(t *testing.T) {
 	if !b.mayFind(now) {
 		t.Error("a server that has just started finds more")
 	}
-	b.hour, b.asked = now, asksPerHour
+	b.hour, b.asked[ofAsks] = now, asksPerHour
 	if b.mayFind(now) || !b.mayFind(now.Add(time.Hour)) {
 		t.Error("the hour is spent, and the next one starts anew")
 	}
-	b.asked = 0
+	b.asked[ofAsks] = 0
 	b.failed(fromPlayer, errors.New("youtube 403 refused"))
 	if b.mayFind(now) {
 		t.Error("YouTube refuses for now")

@@ -16,10 +16,12 @@ const (
 	shelfKept     = 7 * 24 * time.Hour
 	shelfInMemory = 20 * time.Minute
 	shelfRetry    = 2 * time.Minute
-	shelvesKept   = 200
+	shelvesKept   = 600
 	asksPerHour   = 240
 	asksAtOnce    = 4
-	channelShelf  = 20
+	// The feed of a channel is a small file made to be read often, and several come together.
+	feedsPerHour = 1200
+	feedsAtOnce  = 8
 	// drawnSubjects is how many subjects a page explores besides the liked ones.
 	drawnSubjects = 12
 	// A shelf with fewer than shelfLow Shorts left for someone gets another page, shelfDeepest Shorts at most.
@@ -52,7 +54,7 @@ type shortsShelves struct {
 	read    *recent.Memory[string, shelf]
 	mu      sync.Mutex
 	hour    time.Time
-	asked   int
+	asked   [budgets]int
 	loading map[string]chan struct{}
 	foundAt time.Time
 	// YouTube turns an exit away from its search long before the rest: each source rests alone.

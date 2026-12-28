@@ -44,11 +44,17 @@ func (b *shortsShelves) gather(ctx context.Context, liked []string, seen map[uin
 	found, finding := b.found(ctx, foundEvery)
 	out = append(out, found...)
 	poor := len(out) < fewShorts
-	orders := append(append(empty, low...), old...)
-	orders = orders[:min(asksAtOnce, len(orders))]
+	asks, feeds := asksAtOnce, feedsAtOnce
 	waiting := []<-chan struct{}{}
-	for _, o := range orders {
-		waiting = append(waiting, b.fill(o.name, o.more))
+	for _, o := range slices.Concat(empty, low, old) {
+		left := &asks
+		if isChannel(o.name) {
+			left = &feeds
+		}
+		if *left > 0 {
+			*left--
+			waiting = append(waiting, b.fill(o.name, o.more))
+		}
 	}
 	if !poor {
 		return out

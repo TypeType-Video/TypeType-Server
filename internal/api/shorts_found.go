@@ -60,7 +60,7 @@ func (b *shortsShelves) found(ctx context.Context, every time.Duration) ([]recom
 func (b *shortsShelves) mayFind(now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return !now.Before(b.resting[fromPlayer]) && !now.Before(b.resting[fromCards]) && (b.asked < asksPerHour || now.Sub(b.hour) >= time.Hour)
+	return !now.Before(b.resting[fromPlayer]) && !now.Before(b.resting[fromCards]) && (b.asked[ofAsks] < asksPerHour || now.Sub(b.hour) >= time.Hour)
 }
 
 func (b *shortsShelves) storedFound(ctx context.Context) []foundShort {

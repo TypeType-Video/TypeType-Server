@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -23,7 +22,21 @@ const (
 	sources
 )
 
-var errChannelShorts = errors.New("the channel gave no Shorts")
+// budget is what an hour allows to the sources that share it.
+type budget int
+
+const (
+	ofAsks budget = iota
+	ofFeeds
+	budgets
+)
+
+func (from shortsSource) budget() (budget, int) {
+	if from == fromChannels {
+		return ofFeeds, feedsPerHour
+	}
+	return ofAsks, asksPerHour
+}
 
 // allowed counts the requests of the whole server against its hour, and none goes to a source that refuses.
 func (b *shortsShelves) allowed(from shortsSource, now time.Time) bool {
@@ -33,12 +46,13 @@ func (b *shortsShelves) allowed(from shortsSource, now time.Time) bool {
 		return false
 	}
 	if now.Sub(b.hour) >= time.Hour {
-		b.hour, b.asked = now, 0
+		b.hour, b.asked = now, [budgets]int{}
 	}
-	if b.asked >= asksPerHour {
+	shared, most := from.budget()
+	if b.asked[shared] >= most {
 		return false
 	}
-	b.asked++
+	b.asked[shared]++
 	return true
 }
 
@@ -64,12 +78,12 @@ func (b *shortsShelves) load(ctx context.Context, name string, before storedShel
 		if !b.allowed(fromChannels, time.Now()) {
 			return before, false
 		}
-		got, ok := b.s.channelShorts(ctx, name)
-		if !ok {
-			b.failed(fromChannels, errChannelShorts)
+		got, err := b.s.YT.NewestShorts(ctx, name)
+		if err != nil {
+			b.failed(fromChannels, err)
 			return before, false
 		}
-		items = got[:min(len(got), channelShelf)]
+		items = got
 	case more:
 		got, next, ok := b.tagged(ctx, name, before.Next)
 		if !ok {
