@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -32,12 +33,24 @@ func fromShortsLockup(s map[string]any) (VideoItem, bool) {
 	return it, it.Title != ""
 }
 
-// onlyShorts is the search filter that leaves Shorts alone in the results.
-const onlyShorts = "EgIQCQ%3D%3D"
+// The search filters that leave Shorts alone in the results, of any age or of this week.
+const (
+	onlyShorts     = "EgIQCQ%3D%3D"
+	shortsThisWeek = "EgQIAxAJ"
+)
 
 // SearchShorts is one page of Shorts about a subject.
 func (c *Client) SearchShorts(ctx context.Context, subject string) ([]VideoItem, error) {
-	res, err := c.Call(ctx, Web, "search", map[string]any{"query": subject, "params": onlyShorts})
+	return c.searchShorts(ctx, subject, onlyShorts)
+}
+
+// ShortsThisWeek is one page of Shorts of the last seven days about a subject, empty for one subject in three.
+func (c *Client) ShortsThisWeek(ctx context.Context, subject string) ([]VideoItem, error) {
+	return c.searchShorts(ctx, subject, shortsThisWeek)
+}
+
+func (c *Client) searchShorts(ctx context.Context, subject, filter string) ([]VideoItem, error) {
+	res, err := c.Call(ctx, Web, "search", map[string]any{"query": subject, "params": filter})
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +81,11 @@ func fromShelf(items []any) []VideoItem {
 		}
 		if ch := reelChannel(Str(s, "onTap", "innertubeCommand", "reelWatchEndpoint", "params")); ch != "" {
 			v.UploaderURL = ChannelURL(ch)
+		}
+		// "A title, 1.5 million views, 4 years ago - play Short"
+		read := Str(s, "accessibilityText")
+		if t, ok := TimeAgo(read[strings.LastIndexByte(read, ',')+1:], time.Now()); ok {
+			v.Uploaded = t.UnixMilli()
 		}
 		out = append(out, v)
 	}

@@ -1,0 +1,104 @@
+package api
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"typetype.dev/server/internal/youtube"
+)
+
+// thisWeek answers the searches for Shorts of the last seven days, and leaves the rest to the hashtags.
+type thisWeek struct {
+	*fakeShorts
+	ids      []string
+	searches int
+}
+
+func (f *thisWeek) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.HasSuffix(r.URL.Path, "/search") {
+		return f.fakeShorts.RoundTrip(r)
+	}
+	f.searches++
+	if f.ids == nil {
+		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
+	}
+	var cards []string
+	for _, id := range f.ids {
+		cards = append(cards, `{"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"`+id+`"}}},"overlayMetadata":{"primaryText":{"content":"New"}},
+"accessibilityText":"New, 9 thousand views, 3 hours ago - play Short"}}`)
+	}
+	answer := `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[
+{"gridShelfViewModel":{"contents":[` + strings.Join(cards, ",") + `]}}]}}]}}}}}`
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
+}
+
+func TestAShelfMixesTheShortsOfTheWeekWithThoseOfItsHashtag(t *testing.T) {
+	f := &thisWeek{fakeShorts: &fakeShorts{}, ids: []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}}
+	b := shelvesAgainst(t, f.fakeShorts)
+	b.s.YT = youtube.NewClientWithHTTP(&http.Client{Transport: f})
+	name := "chess" + contentPlaybackNonce()
+	<-b.fill(name, false)
+	l := b.at(t.Context(), name)
+	if len(l.shorts) != 38 || !strings.HasSuffix(l.shorts[0].Video.URL, "aaaaaaaaaaa") || !strings.HasSuffix(l.shorts[2].Video.URL, "bbbbbbbbbbb") {
+		t.Fatalf("shelf of %d", len(l.shorts))
+	}
+	if l.shorts[0].Video.UploaderURL == "" || !l.deeper {
+		t.Errorf("channel %q, deeper %v", l.shorts[0].Video.UploaderURL, l.deeper)
+	}
+}
+
+func TestAShelfDoesWithoutTheWeekWhenTheSearchRefuses(t *testing.T) {
+	f := &thisWeek{fakeShorts: &fakeShorts{}}
+	b := shelvesAgainst(t, f.fakeShorts)
+	b.s.YT = youtube.NewClientWithHTTP(&http.Client{Transport: f})
+	one, two := "chess"+contentPlaybackNonce(), "cats"+contentPlaybackNonce()
+	<-b.fill(one, false)
+	<-b.fill(two, false)
+	if l := b.at(t.Context(), two); len(l.shorts) != 36 {
+		t.Errorf("%d Shorts", len(l.shorts))
+	}
+	if f.searches != 1 {
+		t.Errorf("%d searches after a refusal", f.searches)
+	}
+}
+
+func TestTheHashtagWaitsWhileTheWeekIsEnough(t *testing.T) {
+	f := &thisWeek{fakeShorts: &fakeShorts{}}
+	for i := range enoughThisWeek {
+		f.ids = append(f.ids, fmt.Sprintf("week%07d", i))
+	}
+	b := shelvesAgainst(t, f.fakeShorts)
+	b.s.YT = youtube.NewClientWithHTTP(&http.Client{Transport: f})
+	name := "chess" + contentPlaybackNonce()
+	<-b.fill(name, false)
+	if l := b.at(t.Context(), name); len(l.shorts) != enoughThisWeek || !l.deeper {
+		t.Fatalf("shelf of %d, deeper %v", len(l.shorts), l.deeper)
+	}
+	<-b.fill(name, true)
+	if l := b.at(t.Context(), name); len(l.shorts) != enoughThisWeek+36 || !l.deeper {
+		t.Errorf("shelf of %d, deeper %v", len(l.shorts), l.deeper)
+	}
+}
+
+func TestAnOldShortNobodyWatchedIsLeftOut(t *testing.T) {
+	now := time.Now()
+	short := func(id string, days int, views int64) youtube.VideoItem {
+		return youtube.VideoItem{URL: id, ViewCount: views, Uploaded: now.Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()}
+	}
+	undated := youtube.VideoItem{URL: "undated", ViewCount: 900, Uploaded: -1}
+	items := []youtube.VideoItem{short("new", 0, 300), short("yesterday", 1, 400), short("old", 400, 90_000), undated, short("untold", 90, -1)}
+	for i := range enoughThisWeek - 3 {
+		items = append(items, short(fmt.Sprintf("liked%d", i), 30, 1_000_000))
+	}
+	left := map[string]bool{}
+	for _, v := range watched(items, now) {
+		left[v.URL] = true
+	}
+	if len(left) != enoughThisWeek || !left["new"] || !left["untold"] || !left["old"] || left["yesterday"] || left["undated"] {
+		t.Errorf("kept %v", left)
+	}
+}

@@ -139,7 +139,7 @@ func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit Shorts
 		if foreign(c.Video.Title, scripts) || t.strange(c.Video.Title) {
 			s -= foreignMalus
 		}
-		if nameless(c.Video.Title) {
+		if Nameless(c.Video.Title) {
 			s -= namelessMalus
 		}
 		// A little luck, so that close calls take turns.

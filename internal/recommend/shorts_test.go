@@ -216,7 +216,7 @@ func TestALanguageNeverWatchedStaysBehind(t *testing.T) {
 
 func TestHashtagsAloneAreNoTitle(t *testing.T) {
 	for title, want := range map[string]bool{"#aura #farming": true, "": true, "😂 #meme": true, "😂 lol #meme": false, "手作り #wood": false} {
-		if nameless(title) != want {
+		if Nameless(title) != want {
 			t.Errorf("%q: %v", title, !want)
 		}
 	}

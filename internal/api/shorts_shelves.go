@@ -21,7 +21,13 @@ const (
 	asksAtOnce    = 4
 	// The feed of a channel is a small file made to be read often, and several come together.
 	feedsPerHour = 1200
-	feedsAtOnce  = 8
+	// The search serves people first: YouTube turns an exit away when too much is asked of it.
+	searchesPerHour = 60
+	// The interests of one person are many and shared by few: with so many Shorts of the week, the hashtag waits until
+	// they have been seen.
+	enoughThisWeek = 15
+	firstPage      = "first"
+	feedsAtOnce    = 8
 	// drawnSubjects is how many subjects a page explores besides the liked ones.
 	drawnSubjects = 12
 	// A shelf with fewer than shelfLow Shorts left for someone gets another page, shelfDeepest Shorts at most.

@@ -67,8 +67,8 @@ func untagged(title string) string {
 	return strings.Join(out, " ")
 }
 
-// nameless is a title made of hashtags alone, or none.
-func nameless(title string) bool { return !strings.ContainsFunc(untagged(title), unicode.IsLetter) }
+// Nameless is a title made of hashtags alone, or none.
+func Nameless(title string) bool { return !strings.ContainsFunc(untagged(title), unicode.IsLetter) }
 
 // languageOf is the language of a title in Latin letters, or nothing when its words do not say.
 func languageOf(title string) string {

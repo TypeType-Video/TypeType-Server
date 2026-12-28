@@ -58,15 +58,22 @@ func TestShelvesKeepToTheirHourAndRestAlone(t *testing.T) {
 	if b.allowed(fromSearch, now) || !b.allowed(fromPlayer, now) {
 		t.Error("a refused search should rest, and only the search")
 	}
-	n, feeds := 1, 0
+	if b.allowed(fromThisWeek, now) {
+		t.Error("the search is refused whatever the age asked for")
+	}
+	n, feeds, searches := 1, 0, 0
 	for b.allowed(fromTags, now) {
 		n++
 	}
 	for b.allowed(fromChannels, now) {
 		feeds++
 	}
-	if n != asksPerHour || feeds != feedsPerHour {
-		t.Errorf("%d requests and %d feeds in an hour", n, feeds)
+	b.resting[fromSearch] = time.Time{}
+	for b.allowed(fromThisWeek, now) {
+		searches++
+	}
+	if n != asksPerHour || feeds != feedsPerHour || searches != searchesPerHour {
+		t.Errorf("%d requests, %d feeds and %d searches in an hour", n, feeds, searches)
 	}
 	if later := now.Add(time.Hour); !b.allowed(fromChannels, later) || !b.allowed(fromTags, later) {
 		t.Error("the next hour starts anew")
