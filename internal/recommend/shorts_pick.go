@@ -124,12 +124,13 @@ func rankShorts(cands []ShortCandidate, t *ShortsTaste, p *Profile, visit Shorts
 		kept = kept[:lookedAt]
 	}
 	at, scripts := now.UnixMilli(), scriptsOf(t)
+	bound := t.bound(at)
 	pool := make([]ranked, len(kept))
 	for i, c := range kept {
 		followed := p.Subscriptions[c.Video.UploaderURL]
-		a := wordsTaste*t.wordsLiked(c.words, df, total, at) + channelWeight*t.liked(t.Channels, c.Video.UploaderURL, at)
+		a := wordsTaste*t.wordsLiked(c.words, bound, df, total, at) + channelWeight*t.liked(t.Channels, c.Video.UploaderURL, at)
 		if c.Subject != "" {
-			a += subjectWeight * t.liked(t.Subjects, c.Subject, at)
+			a += subjectWeight * t.subjectLiked(c.Subject, bound, at)
 		}
 		s := a + p.taste(c.Video.UploaderURL) + 0.3*c.Gain + freshShorts*recency(c.Video.Uploaded, now) + viewsWeight*renown(c.Video.ViewCount)
 		if followed {
@@ -156,12 +157,12 @@ func (r ranked) unknown() bool {
 func clampUnit(x float64) float64 { return min(max(x, 1e-6), 1-1e-6) }
 
 // wordsLiked is how much the words of a title are liked, a rare word counting more than one many Shorts carry.
-func (t *ShortsTaste) wordsLiked(ws []string, df map[string]float64, n float64, now int64) float64 {
+func (t *ShortsTaste) wordsLiked(ws []string, bound map[string]string, df map[string]float64, n float64, now int64) float64 {
 	sum, all := 0.0, 0.0
 	for _, w := range ws {
 		r := math.Log(1 + n/df[w])
 		all += r
-		sum += r * t.liked(t.Words, w, now)
+		sum += r * t.wordLiked(w, ws, bound, now)
 	}
 	if all == 0 {
 		return 0

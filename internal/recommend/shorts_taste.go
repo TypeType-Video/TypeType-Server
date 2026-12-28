@@ -28,6 +28,8 @@ type ShortsTaste struct {
 	Words    map[string]weight `json:"w"`
 	Channels map[string]weight `json:"c"`
 	Subjects map[string]weight `json:"t"`
+	// Pairs are two words standing next to each other in the titles.
+	Pairs map[string]weight `json:"p,omitempty"`
 	// Languages counts the liked titles in each language.
 	Languages map[string]int `json:"g,omitempty"`
 	// Usual is, per length, the share of a Short this person plays, as a sum and a count.
@@ -65,6 +67,7 @@ const (
 	skipCounts   = 2.0
 	slowHalfLife = 30 * 24 * 3600 * 1000
 	keptWords    = 400
+	keptPairs    = 200
 	keptChannels = 200
 	keptSeen     = 4000
 	keptLast     = 300
@@ -152,6 +155,12 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 	for _, word := range ws {
 		t.add(t.Words, word, share, w.At)
 	}
+	if t.Pairs == nil {
+		t.Pairs = map[string]weight{}
+	}
+	for _, pair := range pairsOf(ws) {
+		t.add(t.Pairs, pair, share, w.At)
+	}
 	if w.ChannelURL != "" {
 		t.add(t.Channels, w.ChannelURL, gain, w.At)
 	}
@@ -159,6 +168,7 @@ func (t *ShortsTaste) Learn(w ShortWatch) {
 		t.add(t.Subjects, w.Subject, gain, w.At)
 	}
 	trim(t.Words, keptWords)
+	trim(t.Pairs, keptPairs)
 	trim(t.Channels, keptChannels)
 	trim(t.Subjects, keptChannels)
 }
@@ -257,68 +267,4 @@ func shortWords(title string) []string {
 		}
 	}
 	return out
-}
-
-// LikedSubjects are up to n subjects and words worth searching Shorts for, the most liked first.
-func (t *ShortsTaste) LikedSubjects(n int, now int64) []string {
-	type subject struct {
-		name string
-		at   float64
-	}
-	var all []subject
-	for name := range t.Words {
-		if v := t.liked(t.Words, name, now); v >= 0.45 && len(name) >= 4 {
-			all = append(all, subject{name, v})
-		}
-	}
-	for name := range t.Subjects {
-		if v := t.liked(t.Subjects, name, now); v >= 0.3 {
-			all = append(all, subject{name, v + 0.2})
-		}
-	}
-	sort.Slice(all, func(i, j int) bool {
-		return all[i].at > all[j].at || all[i].at == all[j].at && all[i].name < all[j].name
-	})
-	var out []string
-	taken := map[string]bool{}
-	for _, s := range all {
-		if len(out) < n && !taken[s.name] {
-			taken[s.name] = true
-			out = append(out, s.name)
-		}
-	}
-	return out
-}
-
-// LikedBefore are the liked subjects and words that the viewings still kept do not say themselves.
-func (t *ShortsTaste) LikedBefore(n int, now int64) []string {
-	told := map[string]bool{}
-	for _, w := range t.Last {
-		told[w.Subject] = true
-		for _, word := range shortWords(w.Title) {
-			told[word] = true
-		}
-	}
-	var out []string
-	for _, name := range t.LikedSubjects(len(t.Words)+len(t.Subjects), now) {
-		if !told[name] && len(out) < n {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-// LikedChannels are up to n channels whose Shorts were liked, the most liked first.
-func (t *ShortsTaste) LikedChannels(n int, now int64) []string {
-	var out []string
-	for name := range t.Channels {
-		if t.liked(t.Channels, name, now) >= 0.45 && strings.Contains(name, "youtube.com/") {
-			out = append(out, name)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := t.liked(t.Channels, out[i], now), t.liked(t.Channels, out[j], now)
-		return a > b || a == b && out[i] < out[j]
-	})
-	return out[:min(n, len(out))]
 }

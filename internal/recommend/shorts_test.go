@@ -159,7 +159,7 @@ func TestTheTasteStaysSmall(t *testing.T) {
 		taste.Learn(ShortWatch{URL: fmt.Sprintf("https://www.youtube.com/shorts/%011d", i), Title: fmt.Sprintf("alpha%d beta%d gamma%d", i, i, i),
 			ChannelURL: fmt.Sprint("c", i), Subject: fmt.Sprint("s", i), Duration: 30, Watched: 30})
 	}
-	if len(taste.Words) > 500 || len(taste.Channels) > 250 || len(taste.Subjects) > 250 || len(taste.Seen) > keptSeen {
+	if len(taste.Words) > 500 || len(taste.Pairs) > 250 || len(taste.Channels) > 250 || len(taste.Subjects) > 250 || len(taste.Seen) > keptSeen {
 		t.Errorf("words %d, channels %d, subjects %d, seen %d", len(taste.Words), len(taste.Channels), len(taste.Subjects), len(taste.Seen))
 	}
 }
