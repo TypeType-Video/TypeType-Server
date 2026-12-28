@@ -73,9 +73,13 @@ func newShortsShelves(s *Server) *shortsShelves {
 
 func shelfKey(name string) string { return publicCacheKey("shorts-shelf", name) }
 
+// readShelf leaves out a Short whose title says nothing, or only hashtags: nobody's taste could tell it from another.
 func readShelf(items []youtube.VideoItem, subject string, gain func(rank int) float64) []recommend.ShortCandidate {
 	out := make([]recommend.ShortCandidate, 0, len(items))
 	for i, v := range items {
+		if recommend.Nameless(v.Title) {
+			continue
+		}
 		if id := store.VideoID(v.URL); id != "" {
 			v.URL = "https://www.youtube.com/shorts/" + id
 		}

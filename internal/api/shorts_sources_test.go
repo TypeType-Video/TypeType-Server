@@ -102,3 +102,11 @@ func TestAnOldShortNobodyWatchedIsLeftOut(t *testing.T) {
 		t.Errorf("kept %v", left)
 	}
 }
+
+func TestAShortNamedByHashtagsAloneIsNotOffered(t *testing.T) {
+	kept := readShelf([]youtube.VideoItem{{URL: "https://www.youtube.com/shorts/aaaaaaaaaaa", Title: "#funny #gaming"},
+		{URL: "https://www.youtube.com/shorts/bbbbbbbbbbb", Title: "Best spawn trap #gaming"}}, "gaming", subjectGain)
+	if len(kept) != 1 || kept[0].Video.Title != "Best spawn trap #gaming" {
+		t.Fatalf("%d kept", len(kept))
+	}
+}

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"typetype.dev/server/internal/recommend"
 	"typetype.dev/server/internal/store"
 	"typetype.dev/server/internal/youtube"
 )
@@ -233,8 +232,8 @@ func alternate(one, other []youtube.VideoItem) []youtube.VideoItem {
 	return out
 }
 
-// named adds what the pages leave out: the title, the name of the channel and the length. A Short whose title says
-// nothing, or only hashtags, is dropped: nobody's taste could tell it from another.
+// named adds what the pages leave out: the title, the name of the channel and the length. A Short without a title is
+// dropped.
 func (b *shortsShelves) named(ctx context.Context, items []youtube.VideoItem) []youtube.VideoItem {
 	ids := make([]string, len(items))
 	for i, v := range items {
@@ -249,7 +248,7 @@ func (b *shortsShelves) named(ctx context.Context, items []youtube.VideoItem) []
 		if c, ok := cards[v.URL]; ok {
 			v.Title, v.UploaderName, v.UploaderURL, v.Duration = c.Title, c.UploaderName, c.UploaderURL, c.Duration
 		}
-		if !recommend.Nameless(v.Title) {
+		if v.Title != "" {
 			out = append(out, v)
 		}
 	}
