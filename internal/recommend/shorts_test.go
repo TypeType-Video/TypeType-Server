@@ -2,6 +2,7 @@ package recommend
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -217,6 +218,30 @@ func TestHashtagsAloneAreNoTitle(t *testing.T) {
 	for title, want := range map[string]bool{"#aura #farming": true, "": true, "😂 #meme": true, "😂 lol #meme": false, "手作り #wood": false} {
 		if nameless(title) != want {
 			t.Errorf("%q: %v", title, !want)
+		}
+	}
+}
+
+func TestViewsNeverOutweighTaste(t *testing.T) {
+	quiet, famous := shelfOf(eightSubjects, 40), shelfOf(eightSubjects, 40)
+	for i := range famous {
+		if famous[i].Subject != "wood" {
+			famous[i].Video.ViewCount = 1_000_000_000_000
+		}
+	}
+	for seed := range uint64(20) {
+		v := newViewer(seed)
+		v.watch(quiet, 20, func(s string) bool { return s == "wood" })
+		wood, rest := math.Inf(1), math.Inf(-1)
+		for _, r := range rankShorts(famous, v.taste, &Profile{}, ShortsVisit{Rand: v.rnd}, time.Now()) {
+			if r.Subject == "wood" {
+				wood = min(wood, r.score)
+			} else {
+				rest = max(rest, r.score)
+			}
+		}
+		if wood <= rest {
+			t.Errorf("seed %d: a famous Short scores %.2f, a liked one %.2f", seed, rest, wood)
 		}
 	}
 }
