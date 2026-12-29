@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
 	"typetype.dev/server/internal/recommender"
 	"typetype.dev/server/internal/youtube"
 )
@@ -28,6 +30,29 @@ LEFT JOIN progress p ON p.user_id = $1 AND p.video_url = h.url`, user, at)
 		}
 	}
 	return out
+}
+
+// finishedToResume are the videos of the rows that resume one, and that the person finished or marked as watched, by the
+// same rule as the clients.
+func (s *Server) finishedToResume(ctx context.Context, user string, rows []recommender.Row) ([]string, error) {
+	var urls []string
+	for _, row := range rows {
+		if row.Reason == "continue" {
+			urls = append(urls, row.VideoURLs...)
+		}
+	}
+	if len(urls) == 0 {
+		return nil, nil
+	}
+	found, err := s.DB.Query(ctx, `SELECT DISTINCT url FROM (
+SELECT h.url, h.duration, GREATEST(h.progress, COALESCE(p.position, 0) / 1000) AS at, COALESCE(c.watched_threshold_percent, 0) AS threshold
+FROM history h LEFT JOIN progress p ON p.user_id = h.user_id AND p.video_url = h.url LEFT JOIN settings c ON c.user_id = h.user_id
+WHERE h.user_id = $1 AND h.url = ANY($2) AND h.duration > 0) v
+WHERE CASE WHEN threshold >= 50 THEN at * 100 >= duration * threshold WHEN duration > 60 THEN at >= duration - 60 ELSE at * 10 >= duration * 9 END`, user, urls)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(found, pgx.RowTo[string])
 }
 
 // withoutWatched takes out of a page the videos in gone, and leaves a watched one only in the rows made for it: the one

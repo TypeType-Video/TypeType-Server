@@ -12,6 +12,7 @@ refused AS (SELECT video_key(video_url) AS key FROM recommender_feedback WHERE u
 UNION SELECT video_key(video_url) FROM disliked_videos WHERE user_id = $1)
 SELECT url, refused FROM (SELECT a.url, EXISTS (SELECT 1 FROM refused r WHERE r.key = a.key) AS refused,
 EXISTS (SELECT 1 FROM history h WHERE h.user_id = $1 AND video_key(h.url) = a.key)
+OR EXISTS (SELECT 1 FROM progress p WHERE p.user_id = $1 AND video_key(p.video_url) = a.key AND p.position > 0)
 OR EXISTS (SELECT 1 FROM shorts_seen s WHERE s.user_id = $1 AND s.short = a.short) AS seen FROM asked a) v WHERE refused OR seen`
 
 // neverAgain holds the videos not to propose to this person anymore: true for a refused one, false for one watched,

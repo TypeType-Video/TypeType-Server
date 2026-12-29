@@ -811,3 +811,4 @@ CREATE INDEX IF NOT EXISTS idx_youtube_music_facts_channel ON youtube_music_fact
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS previous_refresh_token_hash TEXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refreshed_at BIGINT NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_sessions_previous_refresh ON sessions (previous_refresh_token_hash) WHERE previous_refresh_token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_progress_user_video_key ON progress (user_id, video_key(video_url));

@@ -133,6 +133,14 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 			seen[url] = true
 		}
 	}
+	finished, err := s.finishedToResume(r.Context(), user, page.Rows)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, url := range finished {
+		gone[url] = true
+	}
 	if s.hidesMusic(r, user) {
 		music, err := s.musicAmong(r.Context(), page.Items)
 		if err != nil {

@@ -113,3 +113,52 @@ func TestNoShortIsForgottenHoweverManyWereSeen(t *testing.T) {
 		t.Errorf("proposed again: %q %v", got, err)
 	}
 }
+
+func TestAVideoMarkedWatchedLeavesTheHome(t *testing.T) {
+	s, user, exec := neverAgainTest(t)
+	t.Cleanup(func() {
+		s.DB.Exec(context.Background(), "DELETE FROM progress WHERE user_id = $1", user)
+		s.DB.Exec(context.Background(), "DELETE FROM settings WHERE user_id = $1", user)
+	})
+	const half, marked, unplayed, fresh = "https://www.youtube.com/watch?v=halfwayvide", "https://www.youtube.com/watch?v=markedvideo",
+		"https://www.youtube.com/watch?v=unplayedvid", "https://www.youtube.com/watch?v=anothervide"
+	exec(watchedRow, half)
+	exec(watchedRow, marked)
+	exec("UPDATE history SET duration = 1000 WHERE user_id = $1")
+	mark := func(url string, position int) {
+		exec(`INSERT INTO progress (user_id, video_url, position, updated_at) VALUES ($1, $2, $3, 5)
+ON CONFLICT (user_id, video_url) DO UPDATE SET position = EXCLUDED.position`, url, position)
+	}
+	mark(half, 850_000)
+	mark(marked, 1_000_000)
+	mark(unplayed, 1_000_000)
+	home := func() string {
+		page := &recommender.HomePage{BuiltAt: 3, Items: []youtube.VideoItem{{URL: half}, {URL: marked}, {URL: unplayed}, {URL: fresh}}, Rows: []recommender.Row{
+			{ID: "resume", Reason: "continue", VideoURLs: []string{half, marked}}, {ID: "subject", Reason: "topic", VideoURLs: []string{unplayed, fresh}}}}
+		w := httptest.NewRecorder()
+		s.writeRecommenderPage(w, httptest.NewRequest("GET", "/", nil), user, page)
+		var got struct {
+			Items []youtube.VideoItem
+			Rows  []recommender.Row
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		out := urlsOf(got.Items)
+		for _, row := range got.Rows {
+			out += " " + row.ID + "=" + strings.Join(row.VideoURLs, ",")
+		}
+		return out
+	}
+	if got, want := home(), half+" "+fresh+" resume="+half+" subject="+fresh; got != want {
+		t.Errorf("home %q, want %q", got, want)
+	}
+	exec("INSERT INTO settings (user_id, watched_threshold_percent) VALUES ($1, 80) ON CONFLICT (user_id) DO UPDATE SET watched_threshold_percent = 80")
+	if got, want := home(), fresh+" subject="+fresh; got != want {
+		t.Errorf("the person's own threshold is ignored: home %q, want %q", got, want)
+	}
+	mark(unplayed, 0)
+	if got, want := home(), unplayed+" "+fresh+" subject="+unplayed+","+fresh; got != want {
+		t.Errorf("unmarked: home %q, want %q", got, want)
+	}
+}
