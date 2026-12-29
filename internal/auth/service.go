@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -21,6 +22,8 @@ const (
 	// sessionCacheTTL bounds how long a revocation made by another process could go unseen; revocations made
 	// here drop the entry at once.
 	sessionCacheTTL = 30 * time.Second
+	// settleAfter leaves a client the time to write its new refresh token down before the old one stops working.
+	settleAfter = time.Minute
 )
 
 type Tokens struct {
@@ -44,10 +47,13 @@ type Service struct {
 const signedTokens = 4096
 
 type sessionEntry struct {
-	userID    string
-	expiresAt int64
-	revoked   bool
-	seen      time.Time
+	userID      string
+	expiresAt   int64
+	refreshedAt int64
+	// renewing is true while the refresh token before the current one still works.
+	renewing bool
+	revoked  bool
+	seen     time.Time
 }
 
 func NewService(db *pgxpool.Pool, secret string, cfg SessionConfig) *Service {
@@ -73,61 +79,71 @@ func (s *Service) accessToken(userID, sessionID string) string {
 	return Sign(s.secret, Claims{ID: UUID(), Subject: userID, SessionID: sessionID, Expires: time.Now().Add(accessTTL).Unix()})
 }
 
-// Issue creates or rotates a session: a new access token and a new refresh token, the refresh token stored hashed.
-// It refuses a session id that belongs to another user, and a suspended account: the share lock makes a suspension
-// running at the same time wait, so it also ends this session.
-func (s *Service) Issue(ctx context.Context, userID, sessionID string) (Tokens, error) {
-	if sessionID == "" {
-		sessionID = UUID()
-	}
-	now := nowMs()
-	refresh := UUID() + UUID()
-	access := s.accessToken(userID, sessionID)
-	expires := now + s.Session.RefreshTTL.Milliseconds()
-	tag, err := s.db.Exec(ctx, `WITH account AS (SELECT suspended FROM users WHERE id IN (`+
-		strings.ReplaceAll(accountUsers, "$1", "$2::text")+`) FOR SHARE)
-INSERT INTO sessions (id, user_id, token, refresh_token_hash, created_at, expires_at, revoked_at)
-SELECT $1, $2::text, $3, $4, $5::bigint, $6::bigint, NULL WHERE NOT EXISTS (SELECT 1 FROM account WHERE suspended)
-ON CONFLICT (id) DO UPDATE SET token = EXCLUDED.token, refresh_token_hash = EXCLUDED.refresh_token_hash,
-  expires_at = EXCLUDED.expires_at, revoked_at = NULL WHERE sessions.user_id = EXCLUDED.user_id`,
-		sessionID, userID, access, refreshHash(refresh), now, expires)
+// Issue opens a session: an access token and a refresh token, the refresh token stored hashed. It refuses a suspended
+// account: the share lock makes a suspension running at the same time wait, so it also ends this session.
+func (s *Service) Issue(ctx context.Context, userID string) (Tokens, error) {
+	id, now := UUID(), nowMs()
+	t := Tokens{Access: s.accessToken(userID, id), Refresh: UUID() + UUID()}
+	tag, err := s.db.Exec(ctx, `WITH account AS (`+lockedAccount+`)
+INSERT INTO sessions (id, user_id, token, refresh_token_hash, created_at, refreshed_at, expires_at)
+SELECT $1, $2::text, $3, $4, $5::bigint, $5::bigint, $6::bigint WHERE NOT EXISTS (SELECT 1 FROM account WHERE suspended)`,
+		id, userID, t.Access, refreshHash(t.Refresh), now, now+s.Session.RefreshTTL.Milliseconds())
 	if err != nil {
 		return Tokens{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		on, err := s.suspended(ctx, userID)
-		if err != nil {
-			return Tokens{}, err
-		}
-		if on {
-			return Tokens{}, ErrSuspended
-		}
-		return Tokens{}, errors.New("session belongs to another user")
+		return Tokens{}, ErrSuspended
 	}
-	s.forget(sessionID)
-	return Tokens{Access: access, Refresh: refresh}, nil
+	return t, nil
 }
 
+var lockedAccount = "SELECT suspended FROM users WHERE id IN (" + strings.ReplaceAll(accountUsers, "$1", "$2::text") + ") FOR SHARE"
+
+// nextRefresh derives a refresh token from the one it replaces, so asking twice with the same token gives the same next.
+func (s *Service) nextRefresh(refresh string) string {
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte("refresh:" + refresh))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// Refresh renews a session. The token it was given keeps working until the client uses what came back: when the answer is
+// lost, or the app is killed before writing it down, the client only has the old one to come back with.
 func (s *Service) Refresh(ctx context.Context, refresh string) (Tokens, bool, error) {
+	given, now := refreshHash(refresh), nowMs()
 	var id, user string
-	var expires int64
-	var revoked *int64
-	err := s.db.QueryRow(ctx, "SELECT id, user_id, expires_at, revoked_at FROM sessions WHERE refresh_token_hash = $1",
-		refreshHash(refresh)).Scan(&id, &user, &expires, &revoked)
+	err := s.db.QueryRow(ctx, `SELECT id, user_id FROM sessions
+WHERE (refresh_token_hash = $1 OR previous_refresh_token_hash = $1) AND revoked_at IS NULL AND expires_at > $2`, given, now).Scan(&id, &user)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Tokens{}, false, nil
 	}
 	if err != nil {
 		return Tokens{}, false, err
 	}
-	if revoked != nil || expires <= nowMs() {
-		return Tokens{}, false, nil
+	t := Tokens{Access: s.accessToken(user, id), Refresh: s.nextRefresh(refresh)}
+	tag, err := s.db.Exec(ctx, `WITH account AS (`+lockedAccount+`)
+UPDATE sessions SET token = $3, refresh_token_hash = $4, previous_refresh_token_hash = $5, refreshed_at = $6, expires_at = $7
+WHERE id = $1 AND revoked_at IS NULL AND $5 IN (refresh_token_hash, previous_refresh_token_hash)
+  AND NOT EXISTS (SELECT 1 FROM account WHERE suspended)`,
+		id, user, t.Access, refreshHash(t.Refresh), given, now, now+s.Session.RefreshTTL.Milliseconds())
+	if err != nil || tag.RowsAffected() == 0 {
+		return Tokens{}, false, err
 	}
-	t, err := s.Issue(ctx, user, id)
-	if errors.Is(err, ErrSuspended) {
-		return Tokens{}, false, nil
+	s.forget(id)
+	return t, true, nil
+}
+
+// settle ends the old refresh token of a session whose client showed it holds the new one.
+func (s *Service) settle(ctx context.Context, id string, refreshedAt int64) {
+	_, err := s.db.Exec(ctx, "UPDATE sessions SET previous_refresh_token_hash = NULL WHERE id = $1 AND refreshed_at = $2", id, refreshedAt)
+	if err != nil {
+		return // The next request tries again.
 	}
-	return t, err == nil, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.sessions[id]; ok && e.refreshedAt == refreshedAt {
+		e.renewing = false
+		s.sessions[id] = e
+	}
 }
 
 func (s *Service) Logout(ctx context.Context, refresh string) error {
@@ -135,7 +151,8 @@ func (s *Service) Logout(ctx context.Context, refresh string) error {
 		return nil
 	}
 	var ids []string
-	rows, err := s.db.Query(ctx, "UPDATE sessions SET revoked_at = $2 WHERE refresh_token_hash = $1 RETURNING id", refreshHash(refresh), nowMs())
+	rows, err := s.db.Query(ctx, `UPDATE sessions SET revoked_at = $2
+WHERE refresh_token_hash = $1 OR previous_refresh_token_hash = $1 RETURNING id`, refreshHash(refresh), nowMs())
 	if err != nil {
 		return err
 	}
@@ -186,6 +203,10 @@ func (s *Service) Verify(ctx context.Context, token string) (string, bool, error
 	if !ok || e.userID != c.Subject || e.revoked || e.expiresAt <= nowMs() {
 		return "", false, nil
 	}
+	issued := c.Expires - int64(accessTTL.Seconds())
+	if e.renewing && issued >= e.refreshedAt/1000 && nowMs() > e.refreshedAt+settleAfter.Milliseconds() {
+		s.settle(ctx, c.SessionID, e.refreshedAt)
+	}
 	return c.Subject, true, nil
 }
 
@@ -200,7 +221,8 @@ func (s *Service) session(ctx context.Context, id string) (sessionEntry, bool, e
 	}
 	var e sessionEntry
 	var revoked *int64
-	err := s.db.QueryRow(ctx, "SELECT user_id, expires_at, revoked_at FROM sessions WHERE id = $1", id).Scan(&e.userID, &e.expiresAt, &revoked)
+	err := s.db.QueryRow(ctx, `SELECT user_id, expires_at, refreshed_at, previous_refresh_token_hash IS NOT NULL, revoked_at
+FROM sessions WHERE id = $1`, id).Scan(&e.userID, &e.expiresAt, &e.refreshedAt, &e.renewing, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, false, nil
 	}

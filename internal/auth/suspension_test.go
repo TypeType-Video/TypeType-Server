@@ -38,7 +38,7 @@ func TestSuspensionEndsSessionsAndBlocksSignIn(t *testing.T) {
 	s := NewService(pool, "secret", SessionConfig{RefreshTTL: guestTTL})
 	open := map[string]Tokens{}
 	for _, id := range ids {
-		if open[id], err = s.Issue(ctx, id, ""); err != nil {
+		if open[id], err = s.Issue(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok, _ := s.Verify(ctx, open[id].Access); !ok {
@@ -57,7 +57,7 @@ func TestSuspensionEndsSessionsAndBlocksSignIn(t *testing.T) {
 		if _, ok, err := s.Refresh(ctx, open[id].Refresh); ok != want || err != nil {
 			t.Errorf("%s refreshed = %v, want %v (%v)", id, ok, want, err)
 		}
-		if _, err := s.Issue(ctx, id, ""); errors.Is(err, ErrSuspended) == want {
+		if _, err := s.Issue(ctx, id); errors.Is(err, ErrSuspended) == want {
 			t.Errorf("%s new session: %v", id, err)
 		}
 	}

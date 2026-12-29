@@ -808,3 +808,6 @@ CREATE TABLE IF NOT EXISTS youtube_music_facts (
     seen_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_youtube_music_facts_channel ON youtube_music_facts (channel_url);
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS previous_refresh_token_hash TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refreshed_at BIGINT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_sessions_previous_refresh ON sessions (previous_refresh_token_hash) WHERE previous_refresh_token_hash IS NOT NULL;

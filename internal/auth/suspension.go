@@ -46,9 +46,3 @@ func (s *Service) SameAccount(ctx context.Context, a, b string) (bool, error) {
 	err := s.db.QueryRow(ctx, "SELECT $2 IN ("+accountUsers+")", a, b).Scan(&same)
 	return same, err
 }
-
-func (s *Service) suspended(ctx context.Context, id string) (bool, error) {
-	var on bool
-	err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE suspended AND id IN ("+accountUsers+"))", id).Scan(&on)
-	return on, err
-}

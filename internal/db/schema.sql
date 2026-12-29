@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at BIGINT NOT NULL,
     created_at BIGINT NOT NULL DEFAULT 0,
     revoked_at BIGINT NULL,
+    previous_refresh_token_hash TEXT NULL,
+    refreshed_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT pk_sessions PRIMARY KEY (id)
 );
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'sessions_token_unique') THEN ALTER TABLE sessions ADD CONSTRAINT sessions_token_unique UNIQUE (token); END IF; END $$;
