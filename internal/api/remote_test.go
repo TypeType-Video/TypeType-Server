@@ -16,7 +16,7 @@ const tvA = "tv-living-room-1"
 
 func TestRemoteTVsStayWithinTheirAccount(t *testing.T) {
 	h := newRemoteHub()
-	_, _, ok := h.connect("alice", tvA, "Living room")
+	_, _, ok := h.connect("alice", tvA, "Living room", false)
 	if !ok {
 		t.Fatal("connect refused")
 	}
@@ -39,7 +39,7 @@ func TestRemoteTVsStayWithinTheirAccount(t *testing.T) {
 
 func TestRemoteStateReachesThePhoneThenGone(t *testing.T) {
 	h := newRemoteHub()
-	_, gen, _ := h.connect("alice", tvA, "Living room")
+	_, gen, _ := h.connect("alice", tvA, "Living room", false)
 	ch, first, ok := h.watch("alice", tvA)
 	if !ok || !strings.Contains(string(first), `"name":"Living room"`) {
 		t.Fatalf("first state %s", first)
@@ -103,7 +103,7 @@ func TestRemoteLimits(t *testing.T) {
 	h := newRemoteHub()
 	clock := time.Unix(1000, 0)
 	h.now = func() time.Time { return clock }
-	commands, _, _ := h.connect("alice", tvA, "TV")
+	commands, _, _ := h.connect("alice", tvA, "TV", false)
 	go func() {
 		for range commands {
 		}
@@ -121,23 +121,23 @@ func TestRemoteLimits(t *testing.T) {
 		t.Fatalf("limit not reset after a second: %v", r)
 	}
 	for i := 1; i < h.limit; i++ {
-		if _, _, ok := h.connect("alice", "tv-number-"+strings.Repeat("x", i), "TV"); !ok {
+		if _, _, ok := h.connect("alice", "tv-number-"+strings.Repeat("x", i), "TV", false); !ok {
 			t.Fatalf("TV %d refused", i)
 		}
 	}
-	if _, _, ok := h.connect("alice", "tv-one-too-many", "TV"); ok {
+	if _, _, ok := h.connect("alice", "tv-one-too-many", "TV", false); ok {
 		t.Fatal("more TVs than the limit")
 	}
-	if _, _, ok := h.connect("alice", tvA, "TV again"); !ok {
+	if _, _, ok := h.connect("alice", tvA, "TV again", false); !ok {
 		t.Fatal("a known TV could not reconnect at the limit")
 	}
 }
 
 func TestRemoteReconnectKeepsWatchersAndIgnoresTheOldStream(t *testing.T) {
 	h := newRemoteHub()
-	old, oldGen, _ := h.connect("alice", tvA, "Living room")
+	old, oldGen, _ := h.connect("alice", tvA, "Living room", false)
 	ch, _, _ := h.watch("alice", tvA)
-	_, _, _ = h.connect("alice", tvA, "")
+	_, _, _ = h.connect("alice", tvA, "", false)
 	if _, open := <-old; open {
 		t.Fatal("old command stream still open")
 	}
@@ -211,5 +211,30 @@ func TestRemoteCommandTravelsFromPhoneToTV(t *testing.T) {
 	gone, _ := http.Post(srv.URL+"/remote/devices/tv-not-here-1/commands", "application/json", strings.NewReader(`{"kind":"play"}`))
 	if gone.StatusCode != http.StatusNotFound {
 		t.Fatalf("offline TV: %d", gone.StatusCode)
+	}
+}
+
+func TestRemoteClosedAppIsListedAndTakesAVideo(t *testing.T) {
+	h := newRemoteHub()
+	_, _, _ = h.connect("alice", tvA, "Living room", false)
+	h.publish("alice", remoteState{DeviceID: tvA, Screen: "player", PositionMs: 4200, Playing: true, Video: &remoteVideo{URL: "https://www.youtube.com/watch?v=x"}})
+	ch, _, _ := h.watch("alice", tvA)
+	commands, _, _ := h.connect("alice", tvA, "", true)
+	got := h.list("alice")
+	if len(got) != 1 || got[0].Screen != "standby" || got[0].Video != nil || got[0].Playing || got[0].Name != "Living room" {
+		t.Fatalf("closed TV listed as %+v", got)
+	}
+	if e := <-ch; e.name != "state" || !strings.Contains(string(e.data), `"screen":"standby"`) {
+		t.Fatalf("the phone heard %s %s", e.name, e.data)
+	}
+	if r := h.send("alice", tvA, remoteCommand{Kind: "open", URL: "https://www.youtube.com/watch?v=y"}); r != sent {
+		t.Fatalf("closed TV refused the video: %v", r)
+	}
+	if c := <-commands; !strings.Contains(string(c), "watch?v=y") {
+		t.Fatalf("the TV heard %s", c)
+	}
+	h.publish("alice", remoteState{DeviceID: tvA, Screen: "home"})
+	if e := <-ch; !strings.Contains(string(e.data), `"screen":"home"`) {
+		t.Fatalf("the phone lost the TV while it opened: %s %s", e.name, e.data)
 	}
 }
