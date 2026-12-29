@@ -15,8 +15,6 @@ import (
 
 const refreshCookie = "refresh_token"
 
-const clientClosedRequest = 499
-
 func (s *Server) authRoutes(rt *Router) {
 	rt.Handle("GET", "/auth/register/status", s.registerStatus)
 	rt.Handle("POST", "/auth/register", s.register)
@@ -31,7 +29,7 @@ func (s *Server) authRoutes(rt *Router) {
 // 499 instead, so leaving a page never counts as a server failure.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(r.Context().Err(), context.Canceled) {
-		w.WriteHeader(clientClosedRequest)
+		w.WriteHeader(httpx.ClientClosedRequest)
 		return
 	}
 	s.Log.Error("request failed", "requestId", httpx.RequestID(r.Context()), "path", r.URL.Path, "err", err)

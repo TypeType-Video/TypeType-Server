@@ -129,6 +129,9 @@ func snapshotBody(req PageRequest, nowMs int64, historyKey string, subs []Subscr
 	if req.Settings.SessionResetAt != nil {
 		overrides["session_reset_at"] = *req.Settings.SessionResetAt
 	}
+	if req.Settings.HideMusic {
+		overrides["hide_music"] = true
+	}
 	out["overrides"] = overrides
 	return out
 }

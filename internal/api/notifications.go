@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"typetype.dev/server/internal/db"
 	"typetype.dev/server/internal/httpx"
+	"typetype.dev/server/internal/recent"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -30,7 +30,7 @@ type notificationItem struct {
 	Live             *twitchLiveNotice  `json:"live,omitempty"`
 }
 
-var unreadCache sync.Map
+var unreadCache = recent.New[string, int](8192)
 
 func videoServiceID(v youtube.VideoItem) int {
 	u, _ := url.Parse(v.URL)
@@ -129,15 +129,13 @@ func (s *Server) notifications(r *http.Request, user string) ([]notificationItem
 			unread++
 		}
 	}
-	unreadCache.Store(user, unread)
+	unreadCache.Put(user, unread)
 	return items, seen, true, nil
 }
 
 func cachedUnread(user string) int {
-	if v, ok := unreadCache.Load(user); ok {
-		return v.(int)
-	}
-	return 0
+	unread, _ := unreadCache.Get(user)
+	return unread
 }
 
 func (s *Server) notificationRoutes(rt *Router) {
@@ -204,7 +202,7 @@ func (s *Server) notificationRoutes(rt *Router) {
 		}
 		s.DB.Exec(r.Context(), `INSERT INTO notification_states (user_id, subscription_last_seen_uploaded, updated_at) VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE SET subscription_last_seen_uploaded = EXCLUDED.subscription_last_seen_uploaded, updated_at = EXCLUDED.updated_at`, user, latest, now)
-		unreadCache.Store(user, 0)
+		unreadCache.Put(user, 0)
 		httpx.JSON(w, http.StatusOK, map[string]any{"readAt": now, "unreadCount": 0, "available": true})
 	}))
 	rt.Handle("POST", "/notifications/{notificationId}/read", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
@@ -233,7 +231,7 @@ ON CONFLICT (user_id) DO UPDATE SET subscription_last_seen_uploaded = EXCLUDED.s
 				unread++
 			}
 		}
-		unreadCache.Store(user, unread)
+		unreadCache.Put(user, unread)
 		httpx.JSON(w, http.StatusOK, map[string]any{"readAt": now, "unreadCount": unread, "available": true})
 	}))
 	s.preferenceRoutes(rt)

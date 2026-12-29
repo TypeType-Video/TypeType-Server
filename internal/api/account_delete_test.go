@@ -32,7 +32,9 @@ func TestDeleteAccountRoute(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE role = 'admin'").Scan(&admins); err != nil || admins > 0 {
 		t.Skip("the test database already has an administrator")
 	}
-	s := &Server{DB: pool, Auth: auth.NewService(pool, "account-delete-test-secret", auth.SessionConfigFromEnv()), activity: newActivity()}
+	s := testCacheServer(t)
+	s.DB, s.Auth, s.activity = pool, auth.NewService(pool, "account-delete-test-secret", auth.SessionConfigFromEnv()), newActivity()
+	s.recs = newRecPools(s)
 	rt := NewRouter()
 	s.accountDeleteRoutes(rt)
 	nonce := contentPlaybackNonce()

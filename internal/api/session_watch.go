@@ -62,8 +62,8 @@ func (a *acceptance) remember() {
 }
 
 // watchOnce checks a token session the first time it is seen, with the last video played, and starts a renewal
-// when the token service says its identity nears the hourly player limit. A session YouTube refused with nothing
-// left to try is checked again now and then, since the refusal may end by itself.
+// when the token service says its identity nears the hourly player limit. While YouTube refuses this server the session
+// is checked again now and then, and another exit is tried when the refusal did not end by itself.
 func (a *acceptance) watchOnce() {
 	a.mu.Lock()
 	video, checked, probedAt := a.lastVideo, a.checked, a.probedAt
@@ -95,7 +95,11 @@ func (a *acceptance) watchOnce() {
 		a.accepted()
 		return
 	}
-	if g != checked && !a.onHold("session_check", refusedAt{}) {
+	if g == checked {
+		a.onHold("still_refused", refusedAt{})
+		return
+	}
+	if !a.onHold("session_check", refusedAt{}) {
 		a.mu.Lock()
 		a.checked = ""
 		a.mu.Unlock()

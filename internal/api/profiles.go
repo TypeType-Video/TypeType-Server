@@ -55,7 +55,7 @@ func (s *Server) profileRoutes(rt *Router) {
 			s.fail(w, r, err)
 			return
 		}
-		t, err := s.Auth.Issue(r.Context(), p.ID, "")
+		t, err := s.Auth.Issue(r.Context(), p.ID)
 		if err != nil {
 			plain(w, r, http.StatusInternalServerError, "Failed to create session")
 			return

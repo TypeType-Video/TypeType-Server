@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
-	"typetype.dev/server/internal/httpx"
 	"typetype.dev/server/internal/youtube"
 )
 
@@ -65,7 +63,7 @@ func biliSpaceVideo(o map[string]any, name, face string) youtube.VideoItem {
 	return it
 }
 
-func (s *Server) bilibiliChannel(ctx context.Context, w http.ResponseWriter, r *http.Request, raw, next, sort string) (*youtube.Channel, bool) {
+func (s *Server) bilibiliChannel(ctx context.Context, raw, next, sort string) (*youtube.Channel, error) {
 	pg := biliSpacePage{Order: "pubdate", Page: 1}
 	if sort == "popular" {
 		pg.Order = "click"
@@ -76,13 +74,11 @@ func (s *Server) bilibiliChannel(ctx context.Context, w http.ResponseWriter, r *
 	if next != "" {
 		b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(next, "bili1."))
 		if !strings.HasPrefix(next, "bili1.") || err != nil || json.Unmarshal(b, &pg) != nil || pg.Page < 2 {
-			plain(w, r, http.StatusBadRequest, "Invalid channel URL")
-			return nil, false
+			return nil, youtube.ErrBadPage
 		}
 	}
 	if pg.Mid == "" {
-		plain(w, r, http.StatusBadRequest, "Invalid channel URL")
-		return nil, false
+		return nil, youtube.ErrBadPage
 	}
 	cardc := make(chan map[string]any, 1)
 	go func() {
@@ -93,8 +89,7 @@ func (s *Server) bilibiliChannel(ctx context.Context, w http.ResponseWriter, r *
 	vids := sp.Items
 	card := <-cardc
 	if err != nil && card == nil {
-		httpx.Error(w, r, http.StatusUnprocessableEntity, "Could not load this channel", "error")
-		return nil, false
+		return nil, err
 	}
 	cd, _ := card["card"].(map[string]any)
 	space, _ := card["space"].(map[string]any)
@@ -122,5 +117,5 @@ func (s *Server) bilibiliChannel(ctx context.Context, w http.ResponseWriter, r *
 		n := "bili1." + base64.RawURLEncoding.EncodeToString(b)
 		ch.NextPage = &n
 	}
-	return ch, true
+	return ch, nil
 }

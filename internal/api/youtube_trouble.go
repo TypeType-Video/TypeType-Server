@@ -82,14 +82,16 @@ func (s *Server) exitRefuses(ctx context.Context, id string, rs *youtube.Restric
 	if v, _ := s.blocks.get(id); v != nil {
 		return false
 	}
-	return !s.exitServes(ctx, id)
+	return !s.exitServes(ctx, id, "")
 }
 
-// exitServes asks the web player for another video through the same exit. YouTube tells an exit it refuses that
-// ordinary videos are gone or blocked in its country, so a refusal speaks for the video only when others play.
-func (s *Server) exitServes(ctx context.Context, refusedID string) bool {
+// exitServes asks for another video through the same exit, with the candidate session or, without one, the session in
+// use. YouTube tells an exit it refuses that ordinary videos are gone or blocked in its country, so a refusal speaks
+// for the video only when others play. Asked without a session, YouTube wants a proof that it is no bot through nearly
+// every VPN exit, those that serve thousands of viewers included, so that answer tells nothing of the exit.
+func (s *Server) exitServes(ctx context.Context, refusedID, candidate string) bool {
 	a := s.acceptance
-	if a == nil || a.health == nil || s.YT == nil {
+	if a == nil || a.health == nil || a.player == nil {
 		return true
 	}
 	a.mu.Lock()
@@ -100,13 +102,11 @@ func (s *Server) exitServes(ctx context.Context, refusedID string) bool {
 		if id == "" || id == refusedID {
 			continue
 		}
-		switch rs, err := s.YT.Playability(ctx, id); {
-		case err != nil:
-		case rs == nil:
+		err := a.player(ctx, id, candidate)
+		if err == nil {
 			return true
-		default:
-			refused = true
 		}
+		refused = refused || refusalOf(err) != nil
 	}
 	return !refused
 }

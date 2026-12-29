@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"testing"
+
+	"typetype.dev/server/internal/httpx"
 )
 
 func TestFailAnswersLeftViewerWithoutError(t *testing.T) {
@@ -15,7 +17,7 @@ func TestFailAnswersLeftViewerWithoutError(t *testing.T) {
 	cancel()
 	w := httptest.NewRecorder()
 	s.fail(w, httptest.NewRequest("GET", "/settings", nil).WithContext(ctx), context.Canceled)
-	if w.Code != clientClosedRequest {
+	if w.Code != httpx.ClientClosedRequest {
 		t.Fatalf("left viewer got %d", w.Code)
 	}
 	w = httptest.NewRecorder()

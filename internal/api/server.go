@@ -57,10 +57,13 @@ type Server struct {
 	homeWarm         *homeWarm
 	acceptance       *acceptance
 	recs             *recPools
+	shelves          *shortsShelves
+	pictures         *shortsPictures
 	rec              *recRelay
 	subs             *subtitles
 	deArrow          *dearrow
 	bili             *bilibili.Client
+	biliGuard        biliGuard
 	nico             *niconico.Client
 	links            *shortLinks
 	emoji            *openMoji
@@ -72,6 +75,7 @@ type Server struct {
 	pluginHTTP       *http.Client
 	refusals         *refusals
 	blocks           *blocks
+	near             neighbours
 }
 
 type zones struct {
@@ -83,15 +87,15 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv := &Server{Cfg: cfg, DB: db, Cache: c, Log: log, Admin: store.NewAdmin(db),
 		Auth: auth.NewService(db, cfg.JWTSecret, auth.SessionConfigFromEnv()), features: loadFeatures(cfg),
 		Sabr: sabr.NewStore(sabr.Options{TokenURL: cfg.SubtitleService, ProxyURL: cfg.YoutubeProxyURL,
-			Idle:        time.Duration(max(60, config.IntEnv("SABR_IDLE_EVICTION_SECONDS", 240))) * time.Second,
-			BudgetBytes: int64(max(64, config.IntEnv("SABR_SESSION_BYTE_BUDGET_MB", 512))) << 20}),
+			Idle:        time.Duration(max(60, config.IntEnv("SABR_IDLE_EVICTION_SECONDS", 60))) * time.Second,
+			BudgetBytes: config.SessionBudget()}),
 		YT: youtube.NewClient(cfg.YoutubeProxyURL), sponsor: newSponsorBlock(c, log), ryd: newReturnYoutubeDislike(c, log), proxyClient: newProxyClient(cfg.YoutubeProxyURL), notices: newNoticeHub(), remote: newRemoteHub(), activity: newActivity(), emoji: newOpenMoji(), twitch: newTwitch(), dl: newDownloader(cfg.DownloaderURL),
 		zones: zones{
 			extraction: httpx.NewZone(60, w), dearrow: httpx.NewZone(600, w), streams: httpx.NewZone(360, w),
 			channel: httpx.NewZone(180, w), proxy: httpx.NewZone(6000, w), storyboard: httpx.NewZone(1200, w),
 			userData: httpx.NewZone(120, w),
 		}}
-	srv.YT.SetNextFallback(cfg.YoutubeFallback)
+	srv.YT.SetFallback(cfg.YoutubeFallback)
 	srv.Sabr.SetOnFirstRound(func(videoID string, t sabr.RoundTiming) {
 		log.Info("sabr_first_round", "videoId", videoID, "round", t.Round, "reused", t.Reused, "connMs", t.ConnMs, "tlsMs", t.TLSMs, "firstByteMs", t.FirstByteMs,
 			"doneMs", t.DoneMs, "media", t.Media, "backoffMs", t.BackoffMs, "reload", t.Reload, "fallback", t.Fallback)
@@ -121,6 +125,8 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 	srv.startTwitchLivePoller()
 	srv.startGuestPurge()
 	srv.recs = newRecPools(srv)
+	srv.shelves = newShortsShelves(srv)
+	srv.pictures = newShortsPictures(srv)
 	srv.rec = newRecRelay(srv)
 	srv.subs = newSubtitles(srv)
 	srv.deArrow = newDeArrow(srv)
@@ -169,6 +175,7 @@ func (s *Server) Routes() (http.Handler, *Router) {
 	s.recommendationRoutes(rt)
 	s.recommenderRoutes(rt)
 	s.shortsFeedRoutes(rt)
+	s.shortsNextRoutes(rt)
 	s.subtitleRoutes(rt)
 	s.dearrowRoutes(rt)
 	s.hlsRoutes(rt)

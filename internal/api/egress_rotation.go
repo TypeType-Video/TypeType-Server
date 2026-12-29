@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,13 +24,14 @@ type egressRotation struct {
 	url, key  string
 	servers   []string
 	mu        sync.Mutex
-	rotatedAt time.Time
+	restUntil time.Time
 	refused   map[string]time.Time
 	unknown   map[string]bool
 	current   string
 	accepted  string
-	accept    func(ctx context.Context, videoID string) bool
+	accept    func(ctx context.Context, videoID string) exitVerdict
 	forget    func()
+	moving    atomic.Pointer[chan struct{}]
 	reaches   func(ctx context.Context) bool
 	brisk     func(ctx context.Context) bool
 	settle    time.Duration
@@ -52,8 +54,8 @@ func newEgressRotation(s *Server) *egressRotation {
 		settle: 3 * time.Second, wait: tunnelGiveUp, poll: 2 * time.Second}
 	probe := exitProbe{s.Cfg.YoutubeProxyURL, "https://www.youtube.com"}
 	e.reaches, e.brisk = probe.reaches, probe.brisk
-	e.accept = func(ctx context.Context, videoID string) bool {
-		return s.exitServes(ctx, "") && s.acceptance.hunt(ctx, "egress_moved", videoID, refusedAt{}, exitCandidates)
+	e.accept = func(ctx context.Context, videoID string) exitVerdict {
+		return s.acceptance.hunt(ctx, "egress_moved", videoID, refusedAt{}, exitCandidates, true)
 	}
 	e.forget = func() { s.Sabr.Token().Forget() }
 	return e
@@ -133,6 +135,9 @@ const (
 
 // move connects to a named server, or reconnects at random with an empty name, then waits for the tunnel.
 func (e *egressRotation) move(ctx context.Context, server string) moveResult {
+	up := make(chan struct{})
+	e.moving.Store(&up)
+	defer close(up)
 	var ok bool
 	if server == "" {
 		ok = e.put(ctx, "/v1/vpn/status", `{"status":"stopped"}`) && e.put(ctx, "/v1/vpn/status", `{"status":"running"}`)
@@ -149,13 +154,35 @@ func (e *egressRotation) move(ctx context.Context, server string) moveResult {
 	return moveUp
 }
 
-// rotationRest spaces the rotations: every viewer shares the exit.
-const rotationRest = 10 * time.Minute
+// cutWait bounds how long a call cut by a move waits for the new tunnel.
+const cutWait = 12 * time.Second
+
+// settled waits for the move under way, if any: a call it cut would otherwise be sent again into a closed tunnel.
+func (e *egressRotation) settled(ctx context.Context) {
+	up := e.moving.Load()
+	if up == nil {
+		return
+	}
+	select {
+	case <-*up:
+	case <-ctx.Done():
+	case <-time.After(cutWait):
+	}
+}
+
+// rotationRest spaces the rotations: every viewer shares the exit. When no exit passed nobody plays anything, so the
+// next try comes after refusedRest only.
+const (
+	rotationRest = 10 * time.Minute
+	refusedRest  = 90 * time.Second
+	// maxMoves bounds the exits left at once because the player itself refuses them; they are no attempt.
+	maxMoves = 10
+)
 
 func (e *egressRotation) ready() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return time.Since(e.rotatedAt) >= rotationRest
+	return !time.Now().Before(e.restUntil)
 }
 
 // restore gives back the exit YouTube accepted before the server stopped; the first rotation tries it first.
@@ -214,14 +241,15 @@ func (e *egressRotation) candidate() string {
 func (e *egressRotation) rotate(ctx context.Context, reason, videoID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if time.Since(e.rotatedAt) < rotationRest {
+	if time.Now().Before(e.restUntil) {
 		return false
 	}
-	e.rotatedAt = time.Now()
+	e.restUntil = time.Now().Add(rotationRest)
 	if e.current != "" {
 		e.refused[e.current] = time.Now()
 	}
-	for attempt := 1; attempt <= 3; attempt++ {
+	answering := ""
+	for attempt, moves := 1, 1; attempt <= 3 && moves <= maxMoves; moves++ {
 		server, moved := "", false
 		for range e.servers {
 			if server = e.candidate(); server == "" {
@@ -246,20 +274,34 @@ func (e *egressRotation) rotate(ctx context.Context, reason, videoID string) boo
 			}
 		}
 		e.current = server
-		slow := !e.brisk(ctx)
-		ok := !slow && e.accept(ctx, videoID)
-		e.s.Log.Warn("youtube_egress rotated", "reason", reason, "attempt", attempt, "server", server, "slow", slow, "accepted", ok)
-		if ok {
+		slow, verdict := !e.brisk(ctx), exitOnHold
+		if !slow {
+			verdict = e.accept(ctx, videoID)
+		}
+		e.s.Log.Warn("youtube_egress rotated", "reason", reason, "attempt", attempt, "server", server, "slow", slow,
+			"dead", verdict == exitDead, "accepted", verdict == exitAccepted)
+		if verdict == exitAccepted {
 			e.accepted = server
 			return true
 		}
 		if server != "" {
 			e.refused[server] = time.Now()
 		}
+		if verdict == exitDead {
+			continue
+		}
+		attempt++
+		if !slow && (answering == "" || server == e.accepted) {
+			answering = server
+		}
 	}
-	if e.accepted != "" && e.accepted != e.current && e.move(ctx, e.accepted) == moveUp {
-		e.current = e.accepted
-		e.s.Log.Warn("youtube_egress returned", "server", e.accepted)
+	if answering == "" {
+		answering = e.accepted
 	}
+	if answering != "" && answering != e.current && e.move(ctx, answering) == moveUp {
+		e.current = answering
+		e.s.Log.Warn("youtube_egress returned", "server", answering)
+	}
+	e.restUntil = time.Now().Add(refusedRest)
 	return false
 }

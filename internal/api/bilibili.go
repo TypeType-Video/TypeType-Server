@@ -86,25 +86,30 @@ func (s *Server) bilibiliStream(w http.ResponseWriter, r *http.Request) {
 		s.bilibiliLive(ctx, w, r, raw, user, hidden, focus)
 		return
 	}
+	if r.URL.Query().Get("intent") == "preview" && !s.biliGuard.allowPreview(time.Now()) {
+		w.Header().Set("Retry-After", "30")
+		httpx.Error(w, r, http.StatusTooManyRequests, "Too many videos prepared in advance", "preview_limited")
+		return
+	}
 	began := time.Now()
 	var relatedMs int64
-	relc := make(chan []map[string]any, 1)
+	relc := make(chan []youtube.VideoItem, 1)
 	go func() {
-		rel, _ := s.bili.Related(ctx, bilibili.BVID(raw))
+		rel := s.bilibiliRelated(ctx, bilibili.BVID(raw))
 		relatedMs = time.Since(began).Milliseconds()
 		relc <- rel
 	}()
-	vctx, account := ctx, false
+	video, vctx, account := s.bilibiliVideo, ctx, false
 	if user != "" && !strings.HasPrefix(user, "guest:") {
 		if cookies := s.biliAccountCookies(ctx, user); cookies != "" {
 			if !biliAccountRate.allow(user) {
 				httpx.Error(w, r, http.StatusUnprocessableEntity, "BiliBili is temporarily limiting requests. Try again later.", "bilibili_rate_limited")
 				return
 			}
-			vctx, account = bilibili.WithAccount(ctx, cookies), true
+			video, vctx, account = s.bili.Video, bilibili.WithAccount(ctx, cookies), true
 		}
 	}
-	v, err := s.bili.Video(vctx, raw)
+	v, err := video(vctx, raw)
 	videoMs := time.Since(began).Milliseconds()
 	if account {
 		if err == nil {
@@ -115,6 +120,7 @@ func (s *Server) bilibiliStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		s.Log.Warn("bilibili_stream", "bvid", bilibili.BVID(raw), "account", account, "err", err)
 		switch {
 		case errors.Is(err, bilibili.ErrRiskControl):
 			w.Header().Set("Retry-After", "30")
@@ -211,8 +217,7 @@ func (s *Server) bilibiliStream(w http.ResponseWriter, r *http.Request) {
 	related := <-relc
 	s.Log.Info("bilibili_stream", "bvid", bilibili.BVID(raw), "videoMs", videoMs, "mediaMs", mediaMs, "relatedMs", relatedMs,
 		"totalMs", time.Since(began).Milliseconds())
-	for _, o := range related {
-		it := bilibiliItem(o)
+	for _, it := range related {
 		if !hidden(it) && (focus == nil || focus.keepsFeedVideo(it)) && access.allowsUploader(it.UploaderURL, it.UploaderName) {
 			resp.RelatedStreams = append(resp.RelatedStreams, it)
 		}

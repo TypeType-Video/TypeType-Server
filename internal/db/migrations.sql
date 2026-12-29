@@ -446,17 +446,15 @@ EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I PRIMARY KEY (user_id)', 'settin
 END IF;
 END $$;;
 --
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
---
 CREATE INDEX IF NOT EXISTS idx_history_user_watched_id ON history (user_id, watched_at DESC, id DESC);
 --
 CREATE INDEX IF NOT EXISTS idx_playlist_videos_user_playlist_position ON playlist_videos (user_id, playlist_id, position);
 --
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user_subscribed_at ON subscriptions (user_id, subscribed_at DESC);
 --
-CREATE INDEX IF NOT EXISTS idx_subscriptions_name_trgm ON subscriptions USING gin (lower(name) gin_trgm_ops);
+DROP INDEX IF EXISTS idx_subscriptions_name_trgm;
 --
-CREATE INDEX IF NOT EXISTS idx_subscriptions_channel_url_trgm ON subscriptions USING gin (lower(channel_url) gin_trgm_ops);
+DROP INDEX IF EXISTS idx_subscriptions_channel_url_trgm;
 --
 CREATE INDEX IF NOT EXISTS idx_favorites_user_favorited_at ON favorites (user_id, favorited_at DESC);
 --
@@ -470,15 +468,15 @@ CREATE INDEX IF NOT EXISTS idx_saved_playlists_user_saved_at ON saved_playlists 
 --
 CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_playlists_user_url ON saved_playlists (user_id, url);
 --
-CREATE INDEX IF NOT EXISTS idx_history_title_trgm ON history USING gin (lower(title) gin_trgm_ops);
+DROP INDEX IF EXISTS idx_history_title_trgm;
 --
-CREATE INDEX IF NOT EXISTS idx_history_channel_name_trgm ON history USING gin (lower(channel_name) gin_trgm_ops);
+DROP INDEX IF EXISTS idx_history_channel_name_trgm;
 --
-CREATE INDEX IF NOT EXISTS idx_playlist_videos_user_metadata_repair ON playlist_videos (user_id) WHERE title LIKE 'YouTube video %' OR thumbnail LIKE 'https://i.ytimg.com/vi/%' OR duration <= 0 OR channel_name = '' OR channel_url = '';
+DROP INDEX IF EXISTS idx_playlist_videos_user_metadata_repair;
 --
-CREATE INDEX IF NOT EXISTS idx_watch_later_user_metadata_repair ON watch_later (user_id, added_at DESC) WHERE title LIKE 'YouTube video %' OR thumbnail LIKE 'https://i.ytimg.com/vi/%' OR duration <= 0 OR channel_name = '' OR channel_url = '';
+DROP INDEX IF EXISTS idx_watch_later_user_metadata_repair;
 --
-CREATE INDEX IF NOT EXISTS idx_favorites_user_metadata_repair ON favorites (user_id, favorited_at DESC) WHERE title LIKE 'YouTube video %' OR thumbnail LIKE 'https://i.ytimg.com/vi/%' OR duration <= 0 OR channel_name = '' OR channel_url = '';
+DROP INDEX IF EXISTS idx_favorites_user_metadata_repair;
 --
 -- go:canonicalize_subscriptions;
 --
@@ -494,37 +492,38 @@ ALTER TABLE favorites ADD COLUMN IF NOT EXISTS channel_url TEXT NOT NULL DEFAULT
 --
 ALTER TABLE favorites ADD COLUMN IF NOT EXISTS channel_avatar TEXT NOT NULL DEFAULT '';
 --
+-- CASE keeps the empty column first: the planner runs the regular expression on every row before it otherwise.
 UPDATE history
 SET thumbnail = 'https://i.ytimg.com/vi/' || substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') || '/hqdefault.jpg'
-WHERE thumbnail = '' AND substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN thumbnail = '' THEN substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE history
 SET title = 'YouTube video ' || substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})')
-WHERE title = '' AND substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN title = '' THEN substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE playlist_videos
 SET thumbnail = 'https://i.ytimg.com/vi/' || substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') || '/hqdefault.jpg'
-WHERE thumbnail = '' AND substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN thumbnail = '' THEN substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE playlist_videos
 SET title = 'YouTube video ' || substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})')
-WHERE title = '' AND substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN title = '' THEN substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE watch_later
 SET thumbnail = 'https://i.ytimg.com/vi/' || substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') || '/hqdefault.jpg'
-WHERE thumbnail = '' AND substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN thumbnail = '' THEN substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE watch_later
 SET title = 'YouTube video ' || substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})')
-WHERE title = '' AND substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN title = '' THEN substring(url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE favorites
 SET thumbnail = 'https://i.ytimg.com/vi/' || substring(video_url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') || '/hqdefault.jpg'
-WHERE thumbnail = '' AND substring(video_url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN thumbnail = '' THEN substring(video_url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE favorites
 SET title = 'YouTube video ' || substring(video_url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})')
-WHERE title = '' AND substring(video_url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL;
+WHERE CASE WHEN title = '' THEN substring(video_url from '(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{6,})') IS NOT NULL ELSE false END;
 --
 UPDATE favorites fav
 SET title = CASE WHEN fav.title = '' THEN media.title ELSE fav.title END,
@@ -534,7 +533,8 @@ channel_name = CASE WHEN fav.channel_name = '' THEN media.channel_name ELSE fav.
 channel_url = CASE WHEN fav.channel_url = '' THEN media.channel_url ELSE fav.channel_url END,
 channel_avatar = CASE WHEN fav.channel_avatar = '' THEN media.channel_avatar ELSE fav.channel_avatar END
 FROM history media
-WHERE fav.user_id = media.user_id AND fav.video_url = media.url;
+WHERE fav.user_id = media.user_id AND fav.video_url = media.url AND (fav.title = '' OR fav.thumbnail = '' OR fav.duration = 0
+OR fav.channel_name = '' OR fav.channel_url = '' OR fav.channel_avatar = '');
 --
 UPDATE favorites fav
 SET title = CASE WHEN fav.title = '' THEN media.title ELSE fav.title END,
@@ -544,14 +544,16 @@ channel_name = CASE WHEN fav.channel_name = '' THEN media.channel_name ELSE fav.
 channel_url = CASE WHEN fav.channel_url = '' THEN media.channel_url ELSE fav.channel_url END,
 channel_avatar = CASE WHEN fav.channel_avatar = '' THEN media.channel_avatar ELSE fav.channel_avatar END
 FROM playlist_videos media
-WHERE fav.user_id = media.user_id AND fav.video_url = media.url;
+WHERE fav.user_id = media.user_id AND fav.video_url = media.url AND (fav.title = '' OR fav.thumbnail = '' OR fav.duration = 0
+OR fav.channel_name = '' OR fav.channel_url = '' OR fav.channel_avatar = '');
 --
 UPDATE favorites fav
 SET title = CASE WHEN fav.title = '' THEN media.title ELSE fav.title END,
 thumbnail = CASE WHEN fav.thumbnail = '' THEN media.thumbnail ELSE fav.thumbnail END,
 duration = CASE WHEN fav.duration = 0 THEN media.duration ELSE fav.duration END
 FROM watch_later media
-WHERE fav.user_id = media.user_id AND fav.video_url = media.url;
+WHERE fav.user_id = media.user_id AND fav.video_url = media.url
+AND (fav.title = '' OR fav.thumbnail = '' OR fav.duration = 0);
 --
 UPDATE subscriptions
 SET avatar_url = media.channel_avatar
@@ -774,3 +776,39 @@ CREATE TABLE IF NOT EXISTS youtube_ai_labels (
 ALTER TABLE history ADD COLUMN IF NOT EXISTS view_count BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE history ADD COLUMN IF NOT EXISTS published_at BIGINT NOT NULL DEFAULT -1;
 ALTER TABLE history ADD COLUMN IF NOT EXISTS metadata_refreshed_at BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE history SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
+ALTER TABLE progress SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
+CREATE TABLE IF NOT EXISTS instance_secrets (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    created_at BIGINT NOT NULL
+);
+UPDATE history SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+UPDATE playlist_videos SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+UPDATE watch_later SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+UPDATE favorites SET thumbnail = regexp_replace(thumbnail, '_custom_\d+(\.\w+).*$', '\1') WHERE thumbnail LIKE 'https://i%.ytimg.com/vi%\_custom\_%';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS ambient_light_subtle BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS subscription_videos_per_channel INT NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS shorts_auto_advance BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS shorts_learning BOOLEAN NOT NULL DEFAULT TRUE;
+CREATE TABLE IF NOT EXISTS shorts_taste (user_id TEXT NOT NULL, taste BYTEA NOT NULL, updated_at BIGINT NOT NULL, CONSTRAINT pk_shorts_taste PRIMARY KEY (user_id));
+DROP TABLE IF EXISTS recommendation_events;
+CREATE OR REPLACE FUNCTION video_key(url TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+SELECT COALESCE(substring(url from '(?:[?&]v=|/(?:shorts|embed|live)/|youtu\.be/)([A-Za-z0-9_-]{6,})'),
+    substring(url from 'bilibili\.com/video/(BV[A-Za-z0-9]+)'), substring(url from 'nicovideo\.jp/watch/([a-z]{2}[0-9]+)'),
+    rtrim(split_part(url, '#', 1), '/'))
+$$;
+CREATE INDEX IF NOT EXISTS idx_history_user_video_key ON history (user_id, video_key(url));
+CREATE TABLE IF NOT EXISTS shorts_seen (user_id TEXT NOT NULL, short BIGINT NOT NULL, CONSTRAINT pk_shorts_seen PRIMARY KEY (user_id, short));
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hide_music_on_home BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS youtube_music_facts (
+    video_id TEXT PRIMARY KEY,
+    channel_url TEXT NOT NULL,
+    music BOOLEAN NOT NULL,
+    seen_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_youtube_music_facts_channel ON youtube_music_facts (channel_url);
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS previous_refresh_token_hash TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refreshed_at BIGINT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_sessions_previous_refresh ON sessions (previous_refresh_token_hash) WHERE previous_refresh_token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_progress_user_video_key ON progress (user_id, video_key(video_url));

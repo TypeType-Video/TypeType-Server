@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"sync"
 )
 
@@ -28,7 +27,7 @@ func (d *decodedValues[T]) decode(key, raw string) (T, bool) {
 		return e.v, true
 	}
 	var v T
-	if json.Unmarshal([]byte(raw), &v) != nil {
+	if !unpack(raw, &v) {
 		return v, false
 	}
 	d.mu.Lock()

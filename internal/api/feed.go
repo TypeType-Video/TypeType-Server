@@ -33,6 +33,7 @@ type feedSnapshot struct {
 	videos      []feedVideo
 	retryAt     time.Time
 	partial     bool
+	kept        int
 	notes       atomic.Pointer[notificationMemo]
 }
 
@@ -50,6 +51,7 @@ type feeds struct {
 	stay      map[string]time.Time
 	preparing map[string]feedPreparation
 	channels  sync.Map
+	storing   sync.Mutex
 	channel   func(ctx context.Context, raw, page string) (*youtube.Channel, error)
 	gen       int64
 	queue     *feedQueue
@@ -63,6 +65,7 @@ func newFeeds(s *Server) *feeds {
 		freshness: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_FRESHNESS_SECONDS", 720), 86400))) * time.Second,
 		activeWin: time.Duration(max(300, min(config.IntEnv("SUBSCRIPTION_FEED_ACTIVE_WINDOW_SECONDS", 3600), 7*86400))) * time.Second}
 	f.queue = newFeedQueue(max(1, min(config.IntEnv("SUBSCRIPTION_FEED_MAX_CONCURRENT_FETCHES", 20), 20)), youtubeFeedPace, f.askChannel)
+	go f.queue.runLater(f.askOlder)
 	go f.loop()
 	return f
 }
@@ -182,6 +185,7 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 		}
 	}
 	asOf := f.freshen(ctx, user, tabs, prev)
+	kept := f.deepen(ctx, tabs)
 	asked := time.Now()
 	partial := slices.ContainsFunc(tabs, func(t string) bool { return f.known(t).at.IsZero() })
 	out := make([]outcome, 0, len(urls))
@@ -253,7 +257,7 @@ func (f *feeds) build(ctx context.Context, user string, prev *feedSnapshot) *fee
 	if !asOf.IsZero() {
 		now = asOf.UnixMilli()
 	}
-	return &feedSnapshot{generatedAt: now, builtAt: time.Now(), videos: slices.Clone(videos), retryAt: retryAt, partial: partial}
+	return &feedSnapshot{generatedAt: now, builtAt: time.Now(), videos: slices.Clone(videos), retryAt: retryAt, partial: partial, kept: kept}
 }
 
 func liveTab(channel string) string { return strings.TrimRight(channel, "/") + "/streams" }

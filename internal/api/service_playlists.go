@@ -12,7 +12,15 @@ import (
 
 const listPagePrefix = "list1."
 
+// publicPlaylist shares a page of a playlist for ten minutes: the watch page asks for it again at every video of it.
 func (s *Server) publicPlaylist(ctx context.Context, raw, next string) (youtube.PublicPlaylist, error) {
+	admit := func(p youtube.PublicPlaylist) admission { return firstPageAdmission(next, len(p.Videos) == 0, 600) }
+	return fromProviderIf(s, ctx, publicCacheKey("playlist", raw, next), admit, func(ctx context.Context) (youtube.PublicPlaylist, error) {
+		return s.loadPlaylist(ctx, raw, next)
+	})
+}
+
+func (s *Server) loadPlaylist(ctx context.Context, raw, next string) (youtube.PublicPlaylist, error) {
 	if ref, ok := bilibili.ParseList(raw); ok {
 		return s.bilibiliPlaylist(ctx, ref, next)
 	}

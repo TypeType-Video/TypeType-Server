@@ -24,7 +24,7 @@ func recPoolOf(n int) recommend.Pool {
 
 func TestRecPoolReadDecodesOnlyChangedValues(t *testing.T) {
 	s := testCacheServer(t)
-	p := &recPools{s: s, building: map[string]bool{}, trend: map[int]trendEntry{}}
+	p := &recPools{s: s, building: map[string]chan struct{}{}}
 	key := "test:rec-pool-read:" + time.Now().Format(time.RFC3339Nano)
 	t.Cleanup(func() { s.Cache.Delete(t.Context(), key) })
 	a, _ := json.Marshal(recPoolOf(40))
@@ -34,8 +34,8 @@ func TestRecPoolReadDecodesOnlyChangedValues(t *testing.T) {
 	if !ok || !ok2 || first != second || len(first.Subscriptions) != 20 {
 		t.Fatalf("unchanged value decoded again or lost: %v %v", ok, ok2)
 	}
-	b, _ := json.Marshal(recPoolOf(60))
-	s.Cache.Set(t.Context(), key, string(b), time.Minute)
+	p.store(t.Context(), key, recPoolOf(60), time.Minute)
+	t.Cleanup(func() { s.Cache.Delete(t.Context(), key+":stale") })
 	if third, ok := p.read(t.Context(), key); !ok || third == first || len(third.Subscriptions) != 30 {
 		t.Fatal("changed value not decoded again")
 	}
@@ -61,5 +61,22 @@ func TestShortsPagesCannotWriteIntoTheSharedFeed(t *testing.T) {
 	_ = append(page, all[9])
 	if all[4].URL == all[9].URL {
 		t.Fatal("appending to a page wrote into the feed")
+	}
+}
+
+func TestPreparedPagesLeaveWithTheHistory(t *testing.T) {
+	s := testCacheServer(t)
+	s.recs = newRecPools(s)
+	user := "forget-" + contentPlaybackNonce()
+	for _, shorts := range []bool{false, true} {
+		s.recs.store(t.Context(), poolKey(user, 0, shorts), recPoolOf(4), time.Minute)
+	}
+	s.forgetHomes(t.Context(), user)
+	for _, shorts := range []bool{false, true} {
+		for _, key := range []string{poolKey(user, 0, shorts), poolKey(user, 0, shorts) + ":stale"} {
+			if _, ok := s.recs.read(t.Context(), key); ok {
+				t.Errorf("%s is still there", key)
+			}
+		}
 	}
 }

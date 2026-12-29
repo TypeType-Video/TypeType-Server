@@ -21,6 +21,7 @@ type VideoItem struct {
 	StreamType         string  `json:"streamType"`
 	IsShortFormContent bool    `json:"isShortFormContent"`
 	UploaderVerified   bool    `json:"uploaderVerified"`
+	UploaderArtist     bool    `json:"uploaderArtist,omitempty"`
 	ShortDescription   *string `json:"shortDescription"`
 	PublishedAt        *int64  `json:"publishedAt"`
 	IsLive             bool    `json:"isLive"`
@@ -154,6 +155,9 @@ func FromLockup(l any, now time.Time) (VideoItem, bool) {
 					if strings.Contains(name, "CHECK_CIRCLE") || strings.Contains(name, "AUDIO_BADGE") || strings.Contains(name, "VERIFIED") {
 						it.UploaderVerified = true
 					}
+					if strings.Contains(name, "AUDIO_BADGE") {
+						it.UploaderArtist = true
+					}
 				}
 			}
 		}
@@ -246,6 +250,9 @@ func FromVideoRenderer(v any, now time.Time) (VideoItem, bool) {
 	for _, b := range List(v, "ownerBadges") {
 		if strings.Contains(Str(b, "metadataBadgeRenderer", "style"), "VERIFIED") {
 			it.UploaderVerified = true
+		}
+		if strings.Contains(Str(b, "metadataBadgeRenderer", "style"), "ARTIST") {
+			it.UploaderArtist = true
 		}
 	}
 	if d := Text(Dig(v, "lengthText")); d != "" {

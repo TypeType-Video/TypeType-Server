@@ -84,7 +84,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`, id, email, hash, name, public, role, n
 	if err != nil {
 		return Tokens{}, err
 	}
-	return s.Issue(ctx, profile, "")
+	return s.Issue(ctx, profile)
 }
 
 // Login takes an email (contains @) or a public username, case-insensitive. Secondary profiles have placeholder
@@ -123,7 +123,7 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (Token
 	if err != nil {
 		return Tokens{}, false, err
 	}
-	t, err := s.Issue(ctx, profile, "")
+	t, err := s.Issue(ctx, profile)
 	return t, err == nil, err
 }
 
@@ -132,7 +132,7 @@ func (s *Service) IssueForOwner(ctx context.Context, ownerID string) (Tokens, er
 	if err != nil {
 		return Tokens{}, err
 	}
-	return s.Issue(ctx, profile, "")
+	return s.Issue(ctx, profile)
 }
 
 // Role is the role of the account owning the profile; guests are users.

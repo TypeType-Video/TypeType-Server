@@ -75,6 +75,18 @@ progress, watched_at) VALUES ($1, $2, $3, 'Title', '', 'Chan', 'https://www.yout
 	if err != nil || len(known) != 1 || !known[0].IsShortFormContent || known[0].ID != "bbbbbbbbbbb" {
 		t.Fatalf("known %+v %v", known, err)
 	}
+	replays := []string{"https://www.twitch.tv/videos/1", "https://www.twitch.tv/videos/2"}
+	for _, u := range replays {
+		if _, err := pool.Exec(ctx, `INSERT INTO history (id, user_id, url, title, thumbnail, channel_name, channel_url, duration, progress, watched_at)
+VALUES ($1, $2, $3, 'Replay', '', '', '', 100, 50, 500)`, user+u, user, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	known, err = KnownVideos(ctx, pool, user, replays)
+	if err != nil || len(known) != 2 || known[0].ID != replays[0] || known[1].ID != replays[1] {
+		t.Fatalf("two videos of another site share an identifier: %+v %v", known, err)
+	}
+	pool.Exec(ctx, "DELETE FROM history WHERE user_id = $1 AND url = ANY($2)", user, replays)
 	blank := "https://www.youtube.com/watch?v=aaaaaaaaaaa"
 	if _, err := pool.Exec(ctx, `INSERT INTO history (id, user_id, url, title, thumbnail, channel_name, channel_url, duration, progress, watched_at,
 view_count, published_at) VALUES ($1, $2, $3, 'YouTube video aaaaaaaaaaa', '', '', '', 0, 0, 4000, 42, 1700000000000)`, user+"blank", user, blank); err != nil {

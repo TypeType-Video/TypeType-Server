@@ -18,6 +18,7 @@ type HomePage struct {
 	HasMore    bool
 	Algorithm  string
 	Rows       []Row
+	BuiltAt    int64
 }
 
 // Home is RecommenderHomeService: the home page of a user who turned the recommender on, from a kept page or one
@@ -31,6 +32,8 @@ type Home struct {
 	store    *PageStore
 	metrics  *Metrics
 	turns    chan struct{}
+	// HidesMusic is the person's choice to keep music off their home.
+	HidesMusic func(ctx context.Context, user string) bool
 
 	mu       sync.Mutex
 	building map[string]*build
@@ -59,6 +62,7 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	if err != nil || !st.Enabled {
 		return nil
 	}
+	st.HideMusic = h.HidesMusic != nil && h.HidesMusic(ctx, user)
 	algorithm := ""
 	if st.AlgorithmID != nil {
 		algorithm = *st.AlgorithmID
@@ -112,6 +116,12 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 				break
 			}
 		}
+		if page == nil {
+			if page = h.store.Reopen(ctx, user, algorithm, st, wanted); page != nil {
+				next := (wanted + 1) % h.cfg.PageVariants
+				h.start(request(next), next)
+			}
+		}
 	}
 	if page != nil {
 		h.metrics.PagesFromCache.Add(1)
@@ -139,7 +149,7 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	from := min(offset, len(page.Items))
 	slice := page.Items[from:min(from+limit, len(page.Items))]
 	hidden := h.store.Hidden(ctx, user)
-	out := &HomePage{Items: []youtube.VideoItem{}, Algorithm: page.Algorithm, Rows: page.Rows}
+	out := &HomePage{Items: []youtube.VideoItem{}, Algorithm: page.Algorithm, Rows: page.Rows, BuiltAt: page.BuiltAt}
 	for _, v := range slice {
 		if !hidden[v.URL] {
 			out.Items = append(out.Items, v)
@@ -194,7 +204,7 @@ func (h *Home) LastTrace(ctx context.Context, user string) *Trace {
 // start builds one page per user, algorithm and settings at a time, ParallelBuilds at once for the instance; the
 // build outlives the request that started it, so the next visit finds the page.
 func (h *Home) start(req PageRequest, variant int) *build {
-	sum := sha256.Sum256([]byte(req.Settings.storedJSON()))
+	sum := sha256.Sum256([]byte(req.Settings.pageKey()))
 	key := req.User + ":" + req.AlgorithmID + ":" + hex.EncodeToString(sum[:8])
 	h.mu.Lock()
 	if b, ok := h.building[key]; ok {

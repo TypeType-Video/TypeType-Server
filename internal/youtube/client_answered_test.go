@@ -30,16 +30,16 @@ func TestLateAnswersAreToldFromTheOthers(t *testing.T) {
 	var seen []bool
 	c.OnAnswered(func(late bool) { seen = append(seen, late) })
 
-	if _, err := c.Call(t.Context(), AndroidVR, "browse", map[string]any{}); err != nil {
+	if _, err := c.Call(t.Context(), Web, "browse", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
 	delay = 200 * time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	_, _ = c.Call(ctx, AndroidVR, "browse", map[string]any{})
+	_, _ = c.Call(ctx, Web, "browse", map[string]any{})
 	left, leave := context.WithCancel(t.Context())
 	time.AfterFunc(50*time.Millisecond, leave)
-	_, _ = c.Call(left, AndroidVR, "browse", map[string]any{})
+	_, _ = c.Call(left, Web, "browse", map[string]any{})
 
 	if len(seen) != 2 || seen[0] || !seen[1] {
 		t.Fatalf("seen %v, want one in time, one late, and nothing for the viewer who left", seen)

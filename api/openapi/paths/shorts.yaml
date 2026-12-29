@@ -1,0 +1,49 @@
+ShortsPage:
+  get:
+    security: [{ bearerAuth: [] }]
+    tags: [user-data]
+    summary: Shorts for apps that do not tell what was watched
+    parameters:
+      - { name: service, in: query, schema: { type: integer, default: 0 } }
+      - { name: limit, in: query, schema: { type: integer } }
+      - { name: cursor, in: query, schema: { type: string }, description: The nextCursor of the page before. }
+    responses:
+      '200':
+        description: A page of Shorts
+        content:
+          application/json:
+            schema: { $ref: ../components/recommender.yaml#/HomeRecommendationsResponse }
+      '400': { description: Invalid parameter }
+      '401': { description: Missing or invalid token }
+ShortsNext:
+  post:
+    security: [{ bearerAuth: [] }, {}]
+    tags: [user-data]
+    summary: Tell what was watched and get the next Shorts
+    description: >
+      The next Shorts follow what was just watched or skipped, so ask for a few at a time.
+      A visitor without an account gets them too. Nothing is remembered for a visitor, nor
+      for a person who switched the watch history or shortsLearning off; kept is then false, and the app sends
+      the whole visit in earlier.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../components/shorts.yaml#/ShortsNextRequest }
+    responses:
+      '200':
+        description: The next Shorts
+        content:
+          application/json:
+            schema: { $ref: ../components/shorts.yaml#/ShortsNextResponse }
+      '400': { description: Invalid body }
+      '401': { description: The instance is closed to visitors, or the token is invalid }
+      '503': { description: YouTube gives no Shorts and the server keeps none }
+ShortsTaste:
+  delete:
+    security: [{ bearerAuth: [] }]
+    tags: [user-data]
+    summary: Forget what was learned from the Shorts the person watched
+    responses:
+      '204': { description: Forgotten }
+      '401': { description: Missing or invalid token }

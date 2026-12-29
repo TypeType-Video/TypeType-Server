@@ -2,40 +2,35 @@ package api
 
 import (
 	"context"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"typetype.dev/server/internal/httpx"
 	"typetype.dev/server/internal/youtube"
 )
 
 var nicoUserRe = regexp.MustCompile(`nicovideo\.jp/user/(\d+)`)
 
 // niconicoChannel is NiconicoUserExtractor: a user's uploads, or a channel's (ch.nicovideo.jp) video feed.
-func (s *Server) niconicoChannel(ctx context.Context, w http.ResponseWriter, r *http.Request, raw, next string) (*youtube.Channel, bool) {
+func (s *Server) niconicoChannel(ctx context.Context, raw, next string) (*youtube.Channel, error) {
 	if strings.Contains(strings.ToLower(raw), "ch.nicovideo.jp/") {
-		return s.niconicoChannelFeed(ctx, w, r, raw, next)
+		return s.niconicoChannelFeed(ctx, raw, next)
 	}
 	m := nicoUserRe.FindStringSubmatch(raw)
 	if m == nil {
-		plain(w, r, http.StatusBadRequest, "Invalid channel URL")
-		return nil, false
+		return nil, youtube.ErrBadPage
 	}
 	page := 1
 	if next != "" {
 		n, err := strconv.Atoi(strings.TrimPrefix(next, "nico1.u"))
 		if !strings.HasPrefix(next, "nico1.u") || err != nil || n < 2 {
-			plain(w, r, http.StatusBadRequest, "Invalid channel URL")
-			return nil, false
+			return nil, youtube.ErrBadPage
 		}
 		page = n
 	}
 	prof, items, total, err := s.nico.User(ctx, m[1], page)
 	if err != nil {
-		httpx.Error(w, r, http.StatusUnprocessableEntity, "Could not load this channel", "error")
-		return nil, false
+		return nil, err
 	}
 	str := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
 	icons, _ := prof["icons"].(map[string]any)
@@ -49,28 +44,26 @@ func (s *Server) niconicoChannel(ctx context.Context, w http.ResponseWriter, r *
 		n := "nico1.u" + strconv.Itoa(page+1)
 		ch.NextPage = &n
 	}
-	return ch, true
+	return ch, nil
 }
 
 var nicoJapaneseDate = regexp.MustCompile(`\d{4}年\d{2}月\d{2}日 \d{2}[：:]\d{2}[：:]\d{2}`)
 
 // niconicoChannelFeed is the channel half of NiconicoUserExtractor: twenty videos a page from the channel's RSS feed,
 // no follower count.
-func (s *Server) niconicoChannelFeed(ctx context.Context, w http.ResponseWriter, r *http.Request, raw, next string) (*youtube.Channel, bool) {
+func (s *Server) niconicoChannelFeed(ctx context.Context, raw, next string) (*youtube.Channel, error) {
 	page := 1
 	if next != "" {
 		n, err := strconv.Atoi(strings.TrimPrefix(next, "nico1.c"))
 		if !strings.HasPrefix(next, "nico1.c") || err != nil || n < 2 {
-			plain(w, r, http.StatusBadRequest, "Invalid channel URL")
-			return nil, false
+			return nil, youtube.ErrBadPage
 		}
 		page = n
 	}
 	channelURL := strings.TrimRight(strings.TrimSpace(raw), "/")
 	info, videos, err := s.nico.Channel(ctx, channelURL, page)
 	if err != nil {
-		httpx.Error(w, r, http.StatusUnprocessableEntity, "Could not load this channel", "error")
-		return nil, false
+		return nil, err
 	}
 	ch := &youtube.Channel{Name: info.Name, Description: info.Description, AvatarURL: info.AvatarURL, SubscriberCount: -1, Videos: []youtube.VideoItem{}}
 	for _, v := range videos {
@@ -90,5 +83,5 @@ func (s *Server) niconicoChannelFeed(ctx context.Context, w http.ResponseWriter,
 		n := "nico1.c" + strconv.Itoa(page+1)
 		ch.NextPage = &n
 	}
-	return ch, true
+	return ch, nil
 }

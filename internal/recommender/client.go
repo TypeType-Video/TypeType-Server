@@ -80,8 +80,28 @@ func (c *Client) post(ctx context.Context, path string, body map[string]any, tim
 }
 
 func (c *Client) execute(ctx context.Context, method, path string, body []byte, timeout time.Duration) Result {
+	status, text, failure := c.send(ctx, method, path, body, timeout)
+	switch {
+	case failure != "":
+		return Result{Err: failure}
+	case status == http.StatusConflict:
+		return Result{Expired: true}
+	case status < 200 || status > 299:
+		return Result{Err: "HTTP " + strconv.Itoa(status)}
+	case len(bytes.TrimSpace(text)) == 0:
+		return Result{Body: map[string]any{}}
+	}
+	var out map[string]any
+	if json.Unmarshal(text, &out) != nil || out == nil {
+		return Result{Err: "invalid JSON"}
+	}
+	return Result{Body: out}
+}
+
+// send gives the status and the body of the answer, or why there is none.
+func (c *Client) send(ctx context.Context, method, path string, body []byte, timeout time.Duration) (int, []byte, string) {
 	if !c.cfg.Installed() {
-		return Result{Err: "recommender not installed"}
+		return 0, nil, "recommender not installed"
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -91,7 +111,7 @@ func (c *Client) execute(ctx context.Context, method, path string, body []byte, 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.cfg.ServiceURL+path, rd)
 	if err != nil {
-		return Result{Err: "request"}
+		return 0, nil, "request"
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -101,23 +121,12 @@ func (c *Client) execute(ctx context.Context, method, path string, body []byte, 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return Result{Err: "unreachable"}
+		return 0, nil, "unreachable"
 	}
 	defer res.Body.Close()
 	text, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
-	switch {
-	case err != nil:
-		return Result{Err: "read"}
-	case res.StatusCode == http.StatusConflict:
-		return Result{Expired: true}
-	case res.StatusCode < 200 || res.StatusCode > 299:
-		return Result{Err: "HTTP " + strconv.Itoa(res.StatusCode)}
-	case len(bytes.TrimSpace(text)) == 0:
-		return Result{Body: map[string]any{}}
+	if err != nil {
+		return 0, nil, "read"
 	}
-	var out map[string]any
-	if json.Unmarshal(text, &out) != nil || out == nil {
-		return Result{Err: "invalid JSON"}
-	}
-	return Result{Body: out}
+	return res.StatusCode, text, ""
 }

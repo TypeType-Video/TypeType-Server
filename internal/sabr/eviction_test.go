@@ -49,6 +49,18 @@ func TestShortMemoryNeverStopsAPlayingSession(t *testing.T) {
 	}
 }
 
+func TestShortMemorySparesPreparedSessionsWhileOthersCanSleep(t *testing.T) {
+	st := NewStore(Options{Idle: 4 * time.Minute, BudgetBytes: 30 << 20})
+	prepared := preparedSession(st, "hover", "u|h", 50*time.Second, 50*time.Second)
+	prepared.bytes = 5 << 20
+	left := heldSession(st, "left", 35*time.Second, 20<<20)
+	playing := heldSession(st, "playing", 5*time.Second, 20<<20)
+	st.sweepOnce()
+	if !left.asleep || prepared.asleep || playing.asleep {
+		t.Fatalf("asleep: left %v, prepared %v, playing %v", left.asleep, prepared.asleep, playing.asleep)
+	}
+}
+
 func TestASessionIsForgottenAfterHours(t *testing.T) {
 	st := NewStore(Options{Idle: 4 * time.Minute})
 	heldSession(st, "left", forgetAfter+time.Minute, 0)

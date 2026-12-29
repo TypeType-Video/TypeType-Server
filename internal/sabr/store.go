@@ -202,6 +202,9 @@ func lastUsed(s *Session) time.Time {
 // kept as long as a played session they held about half of the media budget.
 const unclaimedIdle = 30 * time.Second
 
+// failedFor is how long a failed session stays for its client to read the failure.
+const failedFor = 4 * time.Minute
+
 func (st *Store) sweep() {
 	for range time.Tick(5 * time.Second) {
 		st.sweepOnce()
@@ -245,7 +248,7 @@ func (st *Store) sweepOnce() {
 		s.mu.Unlock()
 		silent := time.Since(used[s])
 		if silent > forgetAfter || unclaimed[s.ID] && silent > unclaimedIdle || replaced && silent > playingWithin ||
-			failed && silent > st.idle {
+			failed && silent > failedFor {
 			st.Release(s)
 			continue
 		}
@@ -257,7 +260,7 @@ func (st *Store) sweepOnce() {
 	trimSpare(len(kept))
 	sort.Slice(kept, func(i, j int) bool { return used[kept[i]].Before(used[kept[j]]) })
 	st.forgetOldest(kept)
-	st.fitBudget(kept, func(s *Session) bool { return prepared[s.ID] || time.Since(lastUsed(s)) > playingWithin })
+	st.fitBudget(kept, prepared)
 }
 
 // forgetOldest releases the sessions silent for longest while all of them hold more than recordBudget besides media.
@@ -280,8 +283,9 @@ func (st *Store) forgetOldest(bySilence []*Session) {
 }
 
 // fitBudget brings the media of all sessions under the byte budget: those nobody plays fall asleep first, then the
-// playing ones keep only their lead window.
-func (st *Store) fitBudget(bySilence []*Session, unplayed func(*Session) bool) {
+// playing ones keep only their lead window. The prepared ones come last: they weigh little, live a minute at most, and
+// one that sleeps makes its viewer wait at the click.
+func (st *Store) fitBudget(bySilence []*Session, prepared map[string]bool) {
 	if st.budget <= 0 {
 		return
 	}
@@ -291,7 +295,7 @@ func (st *Store) fitBudget(bySilence []*Session, unplayed func(*Session) bool) {
 	}
 	for _, free := range []func(*Session){
 		func(s *Session) {
-			if unplayed(s) {
+			if !prepared[s.ID] && time.Since(lastUsed(s)) > playingWithin {
 				s.sleep()
 			}
 		},
@@ -299,6 +303,11 @@ func (st *Store) fitBudget(bySilence []*Session, unplayed func(*Session) bool) {
 			s.mu.Lock()
 			s.trimAheadLocked()
 			s.mu.Unlock()
+		},
+		func(s *Session) {
+			if prepared[s.ID] {
+				s.sleep()
+			}
 		},
 	} {
 		for _, s := range bySilence {

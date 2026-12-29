@@ -26,6 +26,8 @@ type recRelay struct {
 	home      *recommender.Home
 	limiter   *recommender.Limiter
 	metrics   *recommender.Metrics
+	shorts    *recommender.Shorts
+	catalogue *recommender.Catalogue
 }
 
 func newRecRelay(s *Server) *recRelay {
@@ -42,28 +44,38 @@ func newRecRelay(s *Server) *recRelay {
 		}
 		return cfg.StreamRequestsPerMinute
 	}, cfg.StreamWallCooldown)
-	snapshots := recommender.NewSnapshots(recommender.NewHistory(s.DB, client, s.Cache, cfg), s.recSubscriptions, s.recBlocked,
+	music := func(ctx context.Context, videos []youtube.VideoItem) map[string]bool {
+		music, _ := s.musicAmong(ctx, videos)
+		return music
+	}
+	history := recommender.NewHistory(s.DB, client, s.Cache, cfg)
+	history.Music = music
+	snapshots := recommender.NewSnapshots(history, s.recSubscriptions, s.recBlocked,
 		feedback.NotForMeURLs, s.recDislikes, catalog.DataUsedBy)
 	sources := recommender.NewSources(recommender.Loaders{
 		Search: func(ctx context.Context, q string) []youtube.VideoItem {
-			page, fail := s.cachedYoutubeSearch(ctx, q, defaultYoutubeSelection(), "")
+			page, fail := s.cachedSearch(ctx, 0, q, defaultYoutubeSelection(), "")
 			if fail != nil {
 				return nil
 			}
 			return page.Items
 		},
 		ChannelVideos: func(ctx context.Context, channelURL, sort string) []youtube.VideoItem {
-			ch, fail := s.cachedYoutubeChannel(ctx, channelURL, "", sort)
+			if bilibiliSpace(channelURL) || niconicoSpace(channelURL) {
+				return nil
+			}
+			ch, fail := s.cachedChannel(ctx, channelURL, "", sort)
 			if fail != nil || ch == nil {
 				return nil
 			}
 			return ch.Videos
 		},
 		Trending: func(ctx context.Context) []youtube.VideoItem {
-			videos, _ := s.YT.Trending(ctx)
+			videos, _ := s.trending(ctx, 0)
 			return videos
 		},
 		Related: s.relatedVideos,
+		Music:   music,
 		SubscriptionFeed: func(_ context.Context, user string) []youtube.VideoItem {
 			return s.recs.subscriptionVideos(user, 1<<30, true)
 		},
@@ -77,11 +89,15 @@ func newRecRelay(s *Server) *recRelay {
 	}, s.Cache, cfg, limiter, m)
 	builder := recommender.NewBuilder(client, snapshots, sources, m)
 	home := recommender.NewHome(cfg, admin, settings, catalog, builder, recommender.NewPageStore(s.Cache, cfg), m)
+	home.HidesMusic = func(ctx context.Context, user string) bool {
+		st, err := store.GetSettings(ctx, s.DB, user)
+		return err == nil && st.HideMusicOnHome
+	}
 	if cfg.Installed() {
 		s.YT.OnRefused(func() { go limiter.Opened(context.Background(), true, true) })
 	}
 	return &recRelay{cfg: cfg, client: client, catalog: catalog, settings: settings, feedback: feedback, snapshots: snapshots,
-		home: home, limiter: limiter, metrics: m}
+		home: home, limiter: limiter, metrics: m, shorts: recommender.NewShorts(client, m, s.Log), catalogue: recommender.NewCatalogue(client, admin)}
 }
 
 // streamOpened is StreamRequestWatch.opened: with the recommender installed, every video opened at YouTube counts
@@ -159,18 +175,22 @@ func (s *Server) relatedVideos(ctx context.Context, videoURL string) ([]youtube.
 	if id == "" {
 		return nil, false
 	}
+	if near, ok := s.keptNeighbours(ctx, id); ok {
+		return near.Videos, false
+	}
 	area := cacheArea[[]youtube.VideoItem]{name: "related", admit: func(v []youtube.VideoItem) admission {
 		return firstPageAdmission("", len(v) == 0, 300)
 	}}
 	videos, fail := publicCached(s, ctx, area, "youtube-related:v1:"+id, func(ctx context.Context) ([]youtube.VideoItem, *extractFail) {
-		videos, err := s.YT.Related(ctx, id)
+		near, err := s.YT.Related(ctx, id)
 		switch {
 		case refusedByYoutube(err):
 			return nil, &extractFail{Status: http.StatusServiceUnavailable, Message: providerBlockedMessage, Code: "provider_access_blocked"}
 		case err != nil:
 			return nil, &extractFail{Status: http.StatusUnprocessableEntity, Message: "Could not load related videos", Code: "error"}
 		}
-		return videos, nil
+		s.keepNeighbours(ctx, id, *near)
+		return near.Videos, nil
 	})
 	if fail != nil {
 		return nil, fail.Code == "provider_access_blocked"

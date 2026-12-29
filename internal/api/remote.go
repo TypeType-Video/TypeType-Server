@@ -60,13 +60,16 @@ type remoteCommand struct {
 var (
 	remoteDeviceID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 	remoteKeys     = map[string]bool{"up": true, "down": true, "left": true, "right": true, "ok": true, "back": true, "home": true, "volume_up": true, "volume_down": true, "mute": true}
-	remoteScreens  = map[string]bool{"home": true, "browse": true, "search": true, "detail": true, "player": true, "settings": true, "screensaver": true}
+	remoteScreens  = map[string]bool{"home": true, "browse": true, "search": true, "detail": true, "player": true, "settings": true, "screensaver": true, remoteStandby: true}
 )
 
 const (
 	remoteNameMax = 40
 	remoteTextMax = 200
 	remoteURLMax  = 512
+
+	// The app is closed but answers: an open command starts it.
+	remoteStandby = "standby"
 )
 
 func newRemoteHub() *remoteHub {
@@ -90,7 +93,7 @@ func (c *remoteCommand) valid() bool {
 	case "skip":
 		return c.SkipMs != nil && *c.SkipMs >= -600_000 && *c.SkipMs <= 600_000
 	case "open":
-		return webURL(c.URL)
+		return webURL(c.URL) && (c.PositionMs == nil || *c.PositionMs >= 0)
 	case "queue", "queue_next":
 		v := c.Video
 		if v == nil || !webURL(v.URL) || (v.Thumbnail != "" && !webURL(v.Thumbnail)) {
@@ -115,7 +118,7 @@ func webURL(u string) bool {
 	return u != "" && len(u) <= remoteURLMax && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://"))
 }
 
-func (h *remoteHub) connect(account, deviceID, name string) (<-chan []byte, uint64, bool) {
+func (h *remoteHub) connect(account, deviceID, name string, standby bool) (<-chan []byte, uint64, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	tvs := h.tvs[account]
@@ -137,6 +140,9 @@ func (h *remoteHub) connect(account, deviceID, name string) (<-chan []byte, uint
 		if n := cleanName(name); n != "" {
 			tv.state.Name = n
 		}
+	}
+	if standby {
+		tv.state = remoteState{DeviceID: deviceID, Name: tv.state.Name, Screen: remoteStandby, UpdatedAt: h.now().UnixMilli()}
 	}
 	tvs[deviceID] = tv
 	h.emitLocked(tv)

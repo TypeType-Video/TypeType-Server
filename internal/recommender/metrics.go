@@ -14,4 +14,7 @@ type Metrics struct {
 	SourceCacheHits       atomic.Int64
 	StreamRequests        atomic.Int64
 	StreamRequestsRefused atomic.Int64
+	ShortsPages           atomic.Int64
+	ShortsFallbacks       atomic.Int64
+	ShortsMillis          atomic.Int64
 }

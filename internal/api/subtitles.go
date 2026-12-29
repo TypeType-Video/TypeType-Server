@@ -52,7 +52,7 @@ func newSubtitles(s *Server) *subtitles {
 func (sel subtitleSel) key() string {
 	raw := strings.Join([]string{sel.videoID, strings.ToLower(sel.language), sel.variant, sel.format, strings.ToLower(sel.source),
 		strings.ToLower(sel.translation), sel.name}, ":")
-	if _, signedIn := requiresSession.Load(sel.videoID); signedIn {
+	if _, signedIn := requiresSession.Get(sel.videoID); signedIn {
 		raw += ":" + sel.viewer
 	}
 	sum := sha256.Sum256([]byte(raw))

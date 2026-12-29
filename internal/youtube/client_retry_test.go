@@ -48,3 +48,27 @@ func TestCallGivesUpAfterTheSecondTransportError(t *testing.T) {
 		t.Fatalf("%d posts", n)
 	}
 }
+
+func TestACutCallWaitsForTheEgressBeforeItIsSentAgain(t *testing.T) {
+	rt := &flakyInnertube{}
+	rt.fail.Store(1)
+	c := NewClientWithHTTP(&http.Client{Transport: rt})
+	waits := 0
+	c.OnCut(func(context.Context) {
+		if waits++; waits == 1 && rt.posts.Load() != 1 {
+			t.Errorf("waited after %d posts", rt.posts.Load())
+		}
+	})
+	for range 2 {
+		if _, err := c.Call(context.Background(), Web, "browse", map[string]any{"browseId": "UC"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if waits != 1 {
+		t.Fatalf("waited %d times, want once, after the cut", waits)
+	}
+	rt.fail.Store(2)
+	if _, err := c.Call(context.Background(), Web, "browse", map[string]any{"browseId": "UC"}); !errors.Is(err, ErrCut) {
+		t.Fatalf("got %v, want a lost connection told from a refusal", err)
+	}
+}

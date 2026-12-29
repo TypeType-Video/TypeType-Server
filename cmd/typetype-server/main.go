@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -69,6 +70,11 @@ func run(log *slog.Logger) error {
 		return kvErr
 	}
 	defer kv.Close()
+	if cfg.JWTSecret == "" {
+		if cfg.JWTSecret, err = db.SigningSecret(ctx, pool); err != nil {
+			return fmt.Errorf("signing secret: %w", err)
+		}
+	}
 	srv := api.New(cfg, pool, kv, log)
 	handler, rt := srv.Routes()
 	written, total := rt.Written()
@@ -77,6 +83,7 @@ func run(log *slog.Logger) error {
 	go func() { errc <- hs.Serve(ln) }()
 	log.Info("ready", "port", cfg.Port, "startupMs", time.Since(start).Milliseconds(), "databaseMs", dbMs, "routes", written, "of", total)
 	go srv.Admin.Get(ctx)
+	go srv.ShrinkStoredImages(ctx)
 	select {
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {

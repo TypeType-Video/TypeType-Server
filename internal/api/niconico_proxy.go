@@ -72,8 +72,13 @@ func (s *Server) nicoVideoProxy(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, r, http.StatusUnprocessableEntity, "NicoNico proxy fetch failed", "error")
 			return
 		}
+		text, err := s.rewriteProviderHLS(r.Context(), string(body), target, bid)
+		if err != nil {
+			httpx.Error(w, r, http.StatusServiceUnavailable, "Media handle service is unavailable", "media_handle_unavailable")
+			return
+		}
 		h.Set("Content-Type", "application/vnd.apple.mpegurl")
-		io.WriteString(w, s.rewriteProviderHLS(r.Context(), string(body), target, bid))
+		io.WriteString(w, text)
 		return
 	}
 	ct := res.Header.Get("Content-Type")

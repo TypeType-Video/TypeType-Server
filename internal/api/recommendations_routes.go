@@ -20,7 +20,7 @@ type recRequest struct {
 
 // parseRecRequest reads the built-in mix's parameters; on the home page a recommender cursor ("rec.") left over from a
 // page the recommender no longer serves starts the built-in mix from its first page.
-func parseRecRequest(w http.ResponseWriter, r *http.Request, home bool) (recRequest, bool) {
+func parseRecRequest(w http.ResponseWriter, r *http.Request) (recRequest, bool) {
 	q := r.URL.Query()
 	req := recRequest{limit: 20, intent: recommend.ParseIntent(q.Get("intent"))}
 	if q.Has("service") {
@@ -35,7 +35,7 @@ func parseRecRequest(w http.ResponseWriter, r *http.Request, home bool) (recRequ
 		req.limit = max(1, min(n, 60))
 	}
 	raw := q.Get("cursor")
-	if home && recommender.IsCursor(raw) {
+	if recommender.IsCursor(raw) {
 		raw = ""
 	}
 	c, ok := recommend.DecodeCursor(raw)
@@ -55,17 +55,20 @@ func (s *Server) recommendationRoutes(rt *Router) {
 			}
 			return
 		}
-		req, ok := parseRecRequest(w, r, true)
+		req, ok := parseRecRequest(w, r)
 		if !ok {
 			return
 		}
+		patience := firstPoolWait
 		if req.svc == 0 {
+			started := time.Now()
 			if page := s.rec.home.Get(r.Context(), user, req.limit, r.URL.Query().Get("cursor"), recLocale(r), recTimezone(r)); page != nil {
 				s.writeRecommenderPage(w, r, user, page)
 				return
 			}
+			patience -= time.Since(started)
 		}
-		pool, err := s.recs.resolve(r, user, req.svc, req.intent, false)
+		pool, err := s.recs.resolve(r, user, req.svc, req.intent, false, patience)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -74,35 +77,27 @@ func (s *Server) recommendationRoutes(rt *Router) {
 		if c.Seed == 0 && c.SubIndex == 0 && c.DiscIndex == 0 && c.SubRun == 0 && len(c.RecentURLs) == 0 {
 			c.Seed = recommend.NewSeed()
 		}
+		if s.hidesMusic(r, user) {
+			quiet, err := s.withoutMusic(r.Context(), *pool)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			pool = &quiet
+		}
 		rotated := recommend.Rotate(*pool, c.Seed)
 		page := recommend.Mix(&rotated, c, req.limit, req.intent, time.Now())
 		var preparing any
 		if s.rec.home.Preparing(user) {
 			preparing = true
 		}
-		s.writeRecPage(w, r, user, page, true, nil, preparing)
+		s.writeRecPage(w, r, user, page, preparing)
 	}))
-	rt.Handle("GET", "/recommendations/shorts", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
-		req, ok := parseRecRequest(w, r, false)
-		if !ok {
-			return
-		}
-		pool, err := s.recs.resolve(r, user, req.svc, req.intent, true)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		page := recommend.MixShorts(pool, req.cursor, req.limit, req.intent, time.Now())
-		var debug any
-		if r.URL.Query().Get("debug") == "true" {
-			debug = page.Debug()
-		}
-		s.writeRecPage(w, r, user, page, false, debug, nil)
-	}))
+	rt.Handle("GET", "/recommendations/shorts", s.authed(s.pagedShorts))
 }
 
-func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user string, page recommend.Page, dropFuture bool, debug, preparing any) {
-	items, err := s.homeItems(r, user, page.Items, dropFuture)
+func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user string, page recommend.Page, preparing any) {
+	items, err := s.homeItems(r, user, page.Items, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -111,14 +106,55 @@ func (s *Server) writeRecPage(w http.ResponseWriter, r *http.Request, user strin
 	if page.NextCursor != "" {
 		next = &page.NextCursor
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": next, "hasMore": next != nil, "debug": debug,
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": next, "hasMore": next != nil, "debug": nil,
 		"algorithm": nil, "rows": nil, "preparing": preparing})
 }
 
 // writeRecommenderPage answers with a page of the external recommender, through the same filters, keeping in each
 // row only the videos left on this page.
 func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, user string, page *recommender.HomePage) {
-	items, err := s.homeItems(r, user, page.Items, false)
+	never, err := s.neverAgain(r.Context(), user, page.Items)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	gone, seen := map[string]bool{}, map[string]bool{}
+	for url, refused := range never {
+		if refused {
+			gone[url] = true
+		} else {
+			seen[url] = false
+		}
+	}
+	for url, finished := range s.watchedAfter(r.Context(), user, page.BuiltAt) {
+		if finished {
+			gone[url] = true
+		} else if !gone[url] {
+			seen[url] = true
+		}
+	}
+	finished, err := s.finishedToResume(r.Context(), user, page.Rows)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, url := range finished {
+		gone[url] = true
+	}
+	if s.hidesMusic(r, user) {
+		music, err := s.musicAmong(r.Context(), page.Items)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for url := range music {
+			if _, watched := seen[url]; !watched {
+				seen[url] = false
+			}
+		}
+	}
+	unseen, unseenRows := withoutWatched(page.Items, page.Rows, gone, seen)
+	items, err := s.allowedItems(r, user, unseen, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -128,7 +164,7 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 		shown[v.URL] = true
 	}
 	rows := []recommender.Row{}
-	for _, row := range page.Rows {
+	for _, row := range unseenRows {
 		var urls []string
 		for _, u := range row.VideoURLs {
 			if shown[u] {
@@ -148,8 +184,17 @@ func (s *Server) writeRecommenderPage(w http.ResponseWriter, r *http.Request, us
 		"algorithm": page.Algorithm, "rows": rows, "preparing": nil})
 }
 
-// homeItems drops blocked and not allowed videos, and those outside the focus; studied channels come first.
+// homeItems are the allowed videos the person has neither watched nor refused.
 func (s *Server) homeItems(r *http.Request, user string, videos []youtube.VideoItem, dropFuture bool) ([]youtube.VideoItem, error) {
+	unseen, err := s.unseen(r.Context(), user, videos)
+	if err != nil {
+		return nil, err
+	}
+	return s.allowedItems(r, user, unseen, dropFuture)
+}
+
+// allowedItems drops blocked and not allowed videos, and those outside the focus; studied channels come first.
+func (s *Server) allowedItems(r *http.Request, user string, videos []youtube.VideoItem, dropFuture bool) ([]youtube.VideoItem, error) {
 	hidden, err := s.listFilter(r, user)
 	if err != nil {
 		return nil, err

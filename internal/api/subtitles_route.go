@@ -28,7 +28,7 @@ func (st *subtitles) resolve(ctx context.Context, sel subtitleSel) (tracks []str
 	if err == nil && w != nil {
 		own, live = w.Subtitles, w.Live || w.LiveContent
 	}
-	if _, signedIn := requiresSession.Load(sel.videoID); signedIn && len(inv) == 0 && len(own) == 0 && st.s.hasYoutubeSession(ctx, sel.viewer) {
+	if _, signedIn := requiresSession.Get(sel.videoID); signedIn && len(inv) == 0 && len(own) == 0 && st.s.hasYoutubeSession(ctx, sel.viewer) {
 		if _, player, err := st.s.signedInSabr(ctx, sel.viewer, sel.videoID); err == nil {
 			own = youtube.ParsePlayer(sel.videoID, player).Subtitles
 		}
@@ -46,7 +46,25 @@ func (st *subtitles) resolve(ctx context.Context, sel subtitleSel) (tracks []str
 	return tracks, live, true
 }
 
+// loadKnown fetches a track the playback session already named, so opening the subtitles of a video being watched does
+// not ask YouTube for its page and its track list again.
+func (st *subtitles) loadKnown(ctx context.Context, sel subtitleSel) (subtitleResult, bool) {
+	in, err := st.s.Sabr.Token().Info(ctx, sel.videoID)
+	if err != nil {
+		return subtitleResult{}, false
+	}
+	track := trackURL(tokenSubtitles(in.Captions), sel)
+	if track == "" {
+		return subtitleResult{}, false
+	}
+	b, out := st.fetchTrack(ctx, track, sel.format)
+	return subtitleResult{content: b, live: in.Live || in.Meta.IsLiveContent, outcome: out}, out == subReady || out == subThrottled
+}
+
 func (st *subtitles) load(ctx context.Context, sel subtitleSel) subtitleResult {
+	if res, ok := st.loadKnown(ctx, sel); ok {
+		return res
+	}
 	for attempt := range 2 {
 		tracks, live, ok := st.resolve(ctx, sel)
 		if !ok {

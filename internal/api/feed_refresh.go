@@ -21,7 +21,7 @@ func earliest(a, b time.Time) time.Time {
 // due: a feed missing the latest videos of a refused channel is rebuilt as soon as that channel may be asked again,
 // without waiting for its freshness. The channels that answered are read from memory.
 func (f *feeds) due(c *feedSnapshot, now time.Time) bool {
-	return now.Sub(time.UnixMilli(c.generatedAt)) > f.freshness || !c.retryAt.IsZero() && now.After(c.retryAt)
+	return now.Sub(time.UnixMilli(c.generatedAt)) > f.freshness || !c.retryAt.IsZero() && now.After(c.retryAt) || f.raised(c)
 }
 
 // catchUp rebuilds a feed nobody kept fresh while its user was away, and waits a moment for it: served as it was, it

@@ -53,7 +53,7 @@ type Watch struct {
 	Chapters                        []Chapter
 	Subtitles                       []Subtitle
 	Frames                          []Frames
-	Related                         []VideoItem
+	Related, RelatedShorts          []VideoItem
 	RelatedContinuation             string
 	PlayableReason                  string
 	Playable                        bool
@@ -63,53 +63,39 @@ type Watch struct {
 	AILabel *bool
 }
 
-// FetchWatch asks the WEB player and next endpoints at once; the page needs both and neither waits for the other.
+// FetchWatch asks the WEB player and next endpoints at once; the page needs both and neither waits for the other. The
+// WEB player keeps the microformat (dates, category, likes) even when it refuses to play, but drops the captions and
+// the storyboards with it: the playback session carries those.
 func (c *Client) FetchWatch(ctx context.Context, id string) (*Watch, error) {
 	type res struct {
 		v   map[string]any
 		err error
 	}
-	pc, vc, nc := make(chan res, 1), make(chan res, 1), make(chan res, 1)
+	pc, nc := make(chan res, 1), make(chan res, 1)
 	sts := c.signatureTimestamp(ctx)
-	call := func(ch chan res, ci ClientInfo, endpoint string, skip map[string]bool) {
+	call := func(ch chan res, endpoint string, skip map[string]bool) {
 		body := map[string]any{"videoId": id, "contentCheckOk": true, "racyCheckOk": true}
-		if ci.Name == Web.Name && endpoint == "player" && sts > 0 {
+		if endpoint == "player" && sts > 0 {
 			body["playbackContext"] = map[string]any{"contentPlaybackContext": map[string]any{"signatureTimestamp": sts}}
 		}
-		v, err := c.call(ctx, ci, endpoint, body, skip)
+		v, err := c.call(ctx, Web, endpoint, body, skip)
 		ch <- res{v, err}
 	}
-	go call(pc, Web, "player", playerSkip)
-	go call(vc, AndroidVR, "player", playerSkip)
-	go call(nc, Web, "next", nextSkip)
-	p, vr, n := <-pc, <-vc, <-nc
-	if p.err != nil && vr.err != nil {
+	go call(pc, "player", playerSkip)
+	go call(nc, "next", nextSkip)
+	p, n := <-pc, <-nc
+	if p.err != nil {
 		return nil, p.err
 	}
-	// The WEB player keeps the microformat (dates, category, likes) even when it refuses to play, but drops the
-	// storyboards and captions with it. The ANDROID_VR player carries both, so they come from it first whether WEB
-	// played or not, and the page keeps the same captions and storyboards either way.
-	base := p.v
-	if base == nil {
-		base = vr.v
-	}
-	w := parsePlayer(id, base)
-	if vr.err == nil && vr.v != nil {
-		if frames := parseFrames(vr.v); len(frames) > 0 {
-			w.Frames = frames
-		}
-		if subs := parseCaptions(vr.v); len(subs) > 0 {
-			w.Subtitles = subs
-		}
-		if w.Title == "" {
-			w.Title = Str(vr.v, "videoDetails", "title")
-		}
-	}
+	w := parsePlayer(id, p.v)
 	if n.err == nil {
 		parseNext(w, n.v, time.Now())
 		c.rememberComments(id, commentsToken(n.v))
 		labeled := aiLabeled(n.v)
 		w.AILabel = &labeled
+	}
+	if w.Chapters == nil {
+		w.Chapters = descriptionChapters(id, w.Description, w.Duration)
 	}
 	return w, nil
 }
@@ -197,19 +183,24 @@ func parseFrames(p map[string]any) []Frames {
 			continue
 		}
 		base := strings.ReplaceAll(strings.ReplaceAll(parts[0], "$L", strconv.Itoa(i-1)), "$N", f[6]) + "&sigh=" + f[7]
-		urls := []string{base}
-		if strings.Contains(base, "$M") {
-			per := n[3] * n[4]
-			pages := (n[2] + per - 1) / max(per, 1)
-			urls = make([]string, 0, pages)
-			for j := 0; j < pages; j++ {
-				urls = append(urls, strings.ReplaceAll(base, "$M", strconv.Itoa(j)))
-			}
-		}
-		out = append(out, Frames{URLs: urls, FrameWidth: n[0], FrameHeight: n[1], TotalCount: n[2], DurationPerFrame: n[5],
-			FramesPerPageX: n[3], FramesPerPageY: n[4]})
+		out = append(out, NewFrames(base, Frames{FrameWidth: n[0], FrameHeight: n[1], TotalCount: n[2], DurationPerFrame: n[5],
+			FramesPerPageX: n[3], FramesPerPageY: n[4]}))
 	}
 	return out
+}
+
+// NewFrames lists the pages of one size of seek bar images from their address, $M standing for the page.
+func NewFrames(base string, f Frames) Frames {
+	f.URLs = []string{base}
+	if strings.Contains(base, "$M") {
+		per := f.FramesPerPageX * f.FramesPerPageY
+		pages := (f.TotalCount + per - 1) / max(per, 1)
+		f.URLs = make([]string, 0, pages)
+		for i := range pages {
+			f.URLs = append(f.URLs, strings.ReplaceAll(base, "$M", strconv.Itoa(i)))
+		}
+	}
+	return f
 }
 
 var fmtParam = regexp.MustCompile(`&fmt=[^&]*`)
@@ -218,18 +209,27 @@ var tlangParam = regexp.MustCompile(`&tlang=[^&]*`)
 func parseCaptions(p map[string]any) []Subtitle {
 	out := []Subtitle{}
 	for _, t := range List(p, "captions", "playerCaptionsTracklistRenderer", "captionTracks") {
-		code, base, vss := Str(t, "languageCode"), Str(t, "baseUrl"), Str(t, "vssId")
-		if code == "" || base == "" || vss == "" {
-			continue
+		if sub, ok := NewSubtitle(Str(t, "baseUrl"), Str(t, "languageCode"), Str(t, "vssId")); ok {
+			out = append(out, sub)
 		}
-		if strings.HasPrefix(base, "/") {
-			base = "https://www.youtube.com" + base
-		}
-		base = tlangParam.ReplaceAllString(fmtParam.ReplaceAllString(base, ""), "")
-		out = append(out, Subtitle{URL: base + "&fmt=ttml", MimeType: "application/ttml+xml", LanguageTag: code,
-			DisplayLanguageName: LanguageName(code), IsAutoGenerated: strings.HasPrefix(vss, "a.")})
 	}
 	return out
+}
+
+// NewSubtitle describes a caption track; false when YouTube left out what is needed to ask for it.
+func NewSubtitle(base, code, vss string) (Subtitle, bool) {
+	if code == "" || base == "" || vss == "" {
+		return Subtitle{}, false
+	}
+	if path, ok := strings.CutPrefix(base, "https://m.youtube.com/"); ok {
+		base = "/" + path
+	}
+	if strings.HasPrefix(base, "/") {
+		base = "https://www.youtube.com" + base
+	}
+	base = tlangParam.ReplaceAllString(fmtParam.ReplaceAllString(base, ""), "")
+	return Subtitle{URL: base + "&fmt=ttml", MimeType: "application/ttml+xml", LanguageTag: code,
+		DisplayLanguageName: LanguageName(code), IsAutoGenerated: strings.HasPrefix(vss, "a.")}, true
 }
 
 // LanguageName is the language named in itself ("français" for fr), like Locale.getDisplayName(locale).
@@ -279,26 +279,7 @@ func parseNext(w *Watch, n map[string]any, now time.Time) {
 			}
 		}
 	}
-	for _, p := range List(n, "engagementPanels") {
-		panel := Obj(p, "engagementPanelSectionListRenderer")
-		if Str(panel, "panelIdentifier") != "engagement-panel-macro-markers-description-chapters" {
-			continue
-		}
-		for _, c := range List(panel, "content", "macroMarkersListRenderer", "contents") {
-			m := Obj(c, "macroMarkersListItemRenderer")
-			start, ok := Num(m, "onTap", "watchEndpoint", "startTimeSeconds")
-			title := Text(m["title"])
-			if !ok || title == "" || int64(start) > w.Duration {
-				continue
-			}
-			u := WatchURL(w.ID) + "?t=" + strconv.Itoa(int(start))
-			ch := Chapter{Title: title, StartTimeSeconds: int(start), URL: &u}
-			if prev := LastURL(List(m, "thumbnail", "thumbnails")); prev != "" {
-				ch.PreviewURL = &prev
-			}
-			w.Chapters = append(w.Chapters, ch)
-		}
-	}
+	w.Chapters = nextChapters(w, n)
 	items := List(n, "contents", "twoColumnWatchNextResults", "secondaryResults", "secondaryResults", "results")
 	for _, it := range items {
 		if l := Obj(it, "lockupViewModel"); l != nil {
@@ -309,6 +290,8 @@ func parseNext(w *Watch, n map[string]any, now time.Time) {
 			if v, ok := FromVideoRenderer(cv, now); ok {
 				w.Related = append(w.Related, v)
 			}
+		} else if shelf := Obj(it, "reelShelfRenderer"); shelf != nil {
+			w.RelatedShorts = fromShelf(List(shelf, "items"))
 		} else if t := Str(it, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
 			w.RelatedContinuation = t
 		}

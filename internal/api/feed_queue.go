@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -32,6 +33,7 @@ type feedQueue struct {
 	held    time.Time
 	hold    time.Duration
 	calm    int
+	behind  []string
 
 	slots chan struct{}
 	wake  chan struct{}
@@ -177,5 +179,34 @@ func (q *feedQueue) finish(url string, refused bool) {
 				b.release()
 			}
 		}
+	}
+}
+
+// later puts a request behind every feed.
+func (q *feedQueue) later(url string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !slices.Contains(q.behind, url) {
+		q.behind = append(q.behind, url)
+	}
+}
+
+// runLater asks for what is behind, one at a time and at the lowest pace, while no feed waits: it shares the address
+// the feeds are refused on.
+func (q *feedQueue) runLater(ask func(url string) (refused bool)) {
+	for range time.Tick(time.Duration(float64(time.Second) / q.pace.low)) {
+		q.mu.Lock()
+		if len(q.behind) == 0 || len(q.batches) > 0 || time.Now().Before(q.held) {
+			q.mu.Unlock()
+			continue
+		}
+		url := q.behind[0]
+		q.behind = q.behind[1:]
+		q.mu.Unlock()
+		refused := ask(url)
+		if refused {
+			q.later(url)
+		}
+		q.finish(url, refused)
 	}
 }

@@ -116,7 +116,10 @@ func takeoutIssues(warnings, errs []string, stage string) ([]takeoutIssue, takeo
 	return items, sum
 }
 
+// A read archive holds a whole account: it is forgotten when nobody confirms the import, and read again if they do.
 var takeoutParsed sync.Map
+
+const takeoutParsedFor = 15 * time.Minute
 
 func (s *Server) takeoutStatus(ctx context.Context, user, id string) (*takeoutStatus, error) {
 	var st takeoutStatus
@@ -294,6 +297,7 @@ func (s *Server) takeoutParse(ctx context.Context, user, id string) (*portabilit
 		return nil, err
 	}
 	takeoutParsed.Store(id, parsed)
+	time.AfterFunc(takeoutParsedFor, func() { takeoutParsed.CompareAndDelete(id, parsed) })
 	return parsed, nil
 }
 

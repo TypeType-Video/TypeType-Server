@@ -19,6 +19,8 @@ type Loaders struct {
 	Related          func(ctx context.Context, videoURL string) (videos []youtube.VideoItem, blocked bool)
 	SubscriptionFeed func(ctx context.Context, user string) []youtube.VideoItem
 	KnownVideos      func(ctx context.Context, user string, urls []string) []youtube.VideoItem
+	// Music tells which videos are music; only asked for a person who hides it.
+	Music func(ctx context.Context, videos []youtube.VideoItem) map[string]bool
 }
 
 // Candidates is RecommenderCandidateGroups: the groups sent to rank, and every video by its URL.

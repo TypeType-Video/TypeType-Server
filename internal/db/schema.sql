@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at BIGINT NOT NULL,
     created_at BIGINT NOT NULL DEFAULT 0,
     revoked_at BIGINT NULL,
+    previous_refresh_token_hash TEXT NULL,
+    refreshed_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT pk_sessions PRIMARY KEY (id)
 );
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'sessions_token_unique') THEN ALTER TABLE sessions ADD CONSTRAINT sessions_token_unique UNIQUE (token); END IF; END $$;
@@ -90,6 +92,7 @@ CREATE TABLE IF NOT EXISTS admin_settings (
     return_youtube_dislike_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     return_youtube_dislike_url TEXT NULL,
     ai_labels_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    subscription_videos_per_channel INT NOT NULL DEFAULT 30,
     access_mode TEXT NOT NULL DEFAULT 'unrestricted',
     rss_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     rss_public_base_url TEXT NULL,
@@ -261,6 +264,9 @@ CREATE TABLE IF NOT EXISTS settings (
     ambient_light_spread INT NOT NULL DEFAULT 100,
     ambient_light_blur INT NOT NULL DEFAULT 50,
     ambient_light_brightness INT NOT NULL DEFAULT 100,
+    ambient_light_subtle BOOLEAN NOT NULL DEFAULT FALSE,
+    shorts_auto_advance BOOLEAN NOT NULL DEFAULT TRUE,
+    shorts_learning BOOLEAN NOT NULL DEFAULT TRUE,
     volume DOUBLE PRECISION NOT NULL DEFAULT 1.0,
     muted BOOLEAN NOT NULL DEFAULT FALSE,
     notification_popups_enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -304,6 +310,7 @@ CREATE TABLE IF NOT EXISTS settings (
     mini_player_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     hide_search_shorts BOOLEAN NOT NULL DEFAULT TRUE,
     hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE,
+    hide_music_on_home BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT pk_settings PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS allowed_channels (
@@ -545,18 +552,11 @@ CREATE TABLE IF NOT EXISTS user_topic_interest (
     updated_at BIGINT NOT NULL,
     CONSTRAINT pk_user_topic_interest PRIMARY KEY (user_id, topic)
 );
-CREATE TABLE IF NOT EXISTS recommendation_events (
-    id TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS shorts_taste (
     user_id TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    video_url TEXT NULL,
-    uploader_url TEXT NULL,
-    title TEXT NULL,
-    watch_ratio DOUBLE PRECISION NULL,
-    watch_duration_ms BIGINT NULL,
-    context_key TEXT NULL,
-    occurred_at BIGINT NOT NULL,
-    CONSTRAINT pk_recommendation_events PRIMARY KEY (id)
+    taste BYTEA NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CONSTRAINT pk_shorts_taste PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS recommendation_feed_history (
     user_id TEXT NOT NULL,

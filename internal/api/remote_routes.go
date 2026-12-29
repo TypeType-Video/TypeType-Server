@@ -18,12 +18,13 @@ func (s *Server) remoteRoutes(rt *Router) {
 }
 
 func (s *Server) remoteTVCommands(w http.ResponseWriter, r *http.Request, user string) {
-	device := r.URL.Query().Get("deviceId")
+	query := r.URL.Query()
+	device := query.Get("deviceId")
 	if !remoteDeviceID.MatchString(device) {
 		plain(w, r, http.StatusBadRequest, "REMOTE_DEVICE_INVALID")
 		return
 	}
-	commands, gen, ok := s.remote.connect(user, device, r.URL.Query().Get("name"))
+	commands, gen, ok := s.remote.connect(user, device, query.Get("name"), query.Get("standby") == "true")
 	if !ok {
 		plain(w, r, http.StatusConflict, "REMOTE_TOO_MANY_TVS")
 		return

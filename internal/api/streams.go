@@ -352,7 +352,14 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		}
 		if resp.RelatedStreams != nil {
 			related, listHidden := []youtube.VideoItem{}, s.withoutAILabeled(r, user, hidden)
+			never, err := s.neverAgain(r.Context(), user, resp.RelatedStreams)
+			if err != nil {
+				s.Log.Warn("related videos already watched", "err", err)
+			}
 			for _, v := range access.filter(focus.filter(resp.RelatedStreams)) {
+				if _, gone := never[v.URL]; gone {
+					continue
+				}
 				if !listHidden(v) {
 					related = append(related, v)
 				}
@@ -376,7 +383,7 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 		described := internalLookup(r.Context()) && resp.Title != ""
 		if !described && len(resp.VideoOnlyStreams) == 0 && len(resp.AudioStreams) == 0 && len(resp.VideoStreams) == 0 && resp.HlsURL == "" {
 			if rs := resp.restriction; rs != nil && (rs.Code == "age_restricted" || rs.Code == "members_only") {
-				requiresSession.Store(id, true)
+				requiresSession.Put(id, true)
 				if s.hasYoutubeSession(r.Context(), user) {
 					s.writeAccountStream(w, r, user, id, raw, &resp)
 					return
@@ -408,7 +415,8 @@ func (s *Server) youtubeStream(w http.ResponseWriter, r *http.Request, live bool
 }
 
 // fillFromToken takes from the token's own answer what a refused or restricted watch page left out.
-func fillFromToken(resp *streamResponse, m sabr.Meta) {
+func fillFromToken(resp *streamResponse, in *sabr.Info) {
+	m := in.Meta
 	if resp.UploaderName == "" {
 		resp.UploaderName = m.Author
 	}
@@ -417,6 +425,9 @@ func fillFromToken(resp *streamResponse, m sabr.Meta) {
 	}
 	if resp.UploaderAvatarURL == "" {
 		resp.UploaderAvatarURL = m.ChannelAvatar
+	}
+	if resp.Category == "" {
+		resp.Category = m.Category
 	}
 	if resp.ThumbnailURL == "" {
 		resp.ThumbnailURL = m.ThumbnailURL
@@ -430,6 +441,34 @@ func fillFromToken(resp *streamResponse, m sabr.Meta) {
 	if len(resp.Tags) == 0 && m.Tags != nil {
 		resp.Tags = m.Tags
 	}
+	if len(resp.Subtitles) == 0 {
+		resp.Subtitles = tokenSubtitles(in.Captions)
+	}
+	if len(resp.PreviewFrames) == 0 {
+		resp.PreviewFrames = tokenFrames(in.Storyboards)
+	}
+}
+
+func tokenSubtitles(captions []sabr.Caption) []youtube.Subtitle {
+	out := []youtube.Subtitle{}
+	for _, c := range captions {
+		if sub, ok := youtube.NewSubtitle(c.URL, c.Language, c.VssID); ok {
+			out = append(out, sub)
+		}
+	}
+	return out
+}
+
+func tokenFrames(boards []sabr.Storyboard) []youtube.Frames {
+	out := []youtube.Frames{}
+	for _, b := range boards {
+		if b.URL == "" || b.IntervalMs <= 0 {
+			continue
+		}
+		out = append(out, youtube.NewFrames(b.URL, youtube.Frames{FrameWidth: b.Width, FrameHeight: b.Height, TotalCount: b.Count,
+			DurationPerFrame: b.IntervalMs, FramesPerPageX: b.Columns, FramesPerPageY: b.Rows}))
+	}
+	return out
 }
 
 func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamResponse {
@@ -468,7 +507,7 @@ func buildStream(id, raw string, wt *youtube.Watch, in *sabr.Info) streamRespons
 		if resp.Duration == 0 {
 			resp.Duration = in.DurationMs / 1000
 		}
-		fillFromToken(&resp, in.Meta)
+		fillFromToken(&resp, in)
 		if !resp.IsLive {
 			resp.VideoOnlyStreams, resp.AudioStreams = sabrStreams(id, in)
 			resp.IsPostLive = in.PostLive

@@ -138,6 +138,9 @@ paths:
   /twitch/chat/{login}/messages: { $ref: ./openapi/paths/twitch.yaml#/ChatMessages }
   /twitch/polls/vote: { $ref: ./openapi/paths/twitch.yaml#/PollVote }
   /recommendations/home: { $ref: ./openapi/paths/recommender.yaml#/HomeRecommendations }
+  /recommendations/shorts: { $ref: ./openapi/paths/shorts.yaml#/ShortsPage }
+  /recommendations/shorts/next: { $ref: ./openapi/paths/shorts.yaml#/ShortsNext }
+  /recommendations/shorts/taste: { $ref: ./openapi/paths/shorts.yaml#/ShortsTaste }
   /recommendations/algorithms: { $ref: ./openapi/paths/recommender.yaml#/RecommenderAlgorithms }
   /recommendations/settings: { $ref: ./openapi/paths/recommender.yaml#/RecommenderSettings }
   /recommendations/profile: { $ref: ./openapi/paths/recommender.yaml#/RecommenderProfile }

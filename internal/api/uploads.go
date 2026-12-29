@@ -58,6 +58,7 @@ func (s *Server) uploadRoutes(rt *Router) {
 			plain(w, r, http.StatusUnsupportedMediaType, "AVATAR_FORMAT_UNSUPPORTED")
 			return
 		}
+		b, mt = shownImage(b, mt, avatarSide)
 		v, now := imageVersion(b), time.Now().UnixMilli()
 		u := "/avatar/custom/" + user + "/" + v
 		tag, err := s.DB.Exec(r.Context(), "UPDATE users SET avatar_type = 'custom', avatar_code = NULL, avatar_url = $2, updated_at = $3 WHERE id = $1", user, u, now)
@@ -92,6 +93,7 @@ ON CONFLICT (user_id) DO UPDATE SET media_type = EXCLUDED.media_type, content = 
 			plain(w, r, http.StatusUnsupportedMediaType, "SEEKBAR_ICON_FORMAT_UNSUPPORTED")
 			return
 		}
+		b, mt = shownImage(b, mt, seekbarIconSide)
 		var exists bool
 		s.DB.QueryRow(r.Context(), "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", user).Scan(&exists)
 		if !exists {
