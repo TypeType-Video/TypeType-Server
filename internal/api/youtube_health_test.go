@@ -35,8 +35,15 @@ func healthServer(f *fakeChecks, web *webPlayer) (*Server, *[]youtubeState) {
 	return s, &seen
 }
 
+// answered holds the checks a refusal starts until its answer is written, as a real repair outlasts it.
 func answered(t *testing.T, s *Server, id string, err error) (int, map[string]any) {
 	t.Helper()
+	written, probe := make(chan struct{}), s.acceptance.probe
+	defer close(written)
+	s.acceptance.probe = func(ctx context.Context, videoID string, atMs int64, candidate string) bool {
+		<-written
+		return probe(ctx, videoID, atMs, candidate)
+	}
 	w := httptest.NewRecorder()
 	if !s.writeRefusal(w, httptest.NewRequest("GET", "/", nil), id, err) {
 		return 0, nil
