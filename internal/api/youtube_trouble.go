@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -106,7 +107,7 @@ func (s *Server) exitServes(ctx context.Context, refusedID, candidate string) bo
 		if err == nil {
 			return true
 		}
-		refused = refused || refusalOf(err) != nil
+		refused = refused || refusalOf(err) != nil || errors.Is(err, errNoMedia)
 	}
 	return !refused
 }

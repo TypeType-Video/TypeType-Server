@@ -127,6 +127,10 @@ func (s *Session) TrackState(itag int) TrackState {
 // Requests is how many requests the pump sent upstream.
 func (s *Session) Requests() int64 { return s.requests.Load() }
 
+// Served is how many media segments YouTube sent. A session YouTube no longer serves still gets answers: they carry
+// protection 1 and ask for a reload, without any media.
+func (s *Session) Served() int64 { return s.served.Load() }
+
 // Complete is true once every active track holds its last segment.
 func (s *Session) Complete() bool {
 	s.mu.Lock()

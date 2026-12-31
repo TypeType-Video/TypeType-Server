@@ -530,6 +530,7 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 				p.t.bytes += int64(len(p.seg.data))
 				s.bytes += int64(len(p.seg.data))
 				out.media++
+				s.served.Add(1)
 			} else {
 				p.seg.Release()
 			}
