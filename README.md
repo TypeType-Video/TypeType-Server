@@ -59,6 +59,13 @@ DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/typetype DRAGONFLY_URL=redis://127
 
 The server listens on `http://localhost:8080` by default. The container image builds with `docker build .`.
 
+## YouTube session checks
+
+Set `YOUTUBE_HEALTH_CHECK_ENABLED=false` on the server to skip YouTube playback checks at startup and
+in the background. The default is `true`. With checks off, the server no longer renews sessions proactively
+or checks periodically whether a block has lifted. A playback request can still trigger recovery.
+This setting does not disable YouTube, subscription updates, or the server's `/health` endpoint.
+
 ## Checks
 
 ```sh

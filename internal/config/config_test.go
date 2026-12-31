@@ -2,6 +2,20 @@ package config
 
 import "testing"
 
+func TestYoutubeHealthChecksDefaultToEnabled(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "https://example.test")
+	for value, want := range map[string]bool{"": true, "true": true, "false": false, "invalid": true} {
+		t.Setenv("YOUTUBE_HEALTH_CHECK_ENABLED", value)
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.YoutubeChecks != want {
+			t.Errorf("YOUTUBE_HEALTH_CHECK_ENABLED=%q: got %t, want %t", value, c.YoutubeChecks, want)
+		}
+	}
+}
+
 func TestYoutubeLoginUsesTheTokenServiceByDefault(t *testing.T) {
 	t.Setenv("ALLOWED_ORIGINS", "https://example.test")
 	t.Setenv("SUBTITLE_SERVICE_URL", "http://token:8081")

@@ -28,6 +28,7 @@ type Config struct {
 	YoutubeProxyURL  string
 	YoutubeFallback  string
 	YoutubeTokenURL  string
+	YoutubeChecks    bool
 	Plugins          Plugins
 }
 
@@ -59,6 +60,7 @@ func Load() (*Config, error) {
 		YoutubeProxyURL:  os.Getenv("YOUTUBE_OUTBOUND_PROXY_URL"),
 		YoutubeFallback:  strings.TrimSpace(os.Getenv("YOUTUBE_COMMENTS_FALLBACK_PROXY_URL")),
 		YoutubeTokenURL:  os.Getenv("YOUTUBE_TOKEN_SERVICE_URL"),
+		YoutubeChecks:    boolEnv("YOUTUBE_HEALTH_CHECK_ENABLED", true),
 		Plugins: Plugins{
 			OfficialIndex:  env("PLUGINS_OFFICIAL_INDEX_URL", officialPluginIndex),
 			CommunityIndex: env("PLUGINS_COMMUNITY_INDEX_URL", communityPluginIndex),
