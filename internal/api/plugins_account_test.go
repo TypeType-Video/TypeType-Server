@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,6 +124,13 @@ func TestAccountPluginRoutes(t *testing.T) {
 	if a := list[0]; !a.Enabled || !a.SecretsSet["token"] || a.Values["name"] != "me" || len(a.Sockets) != 1 {
 		t.Fatalf("listed: %+v", a)
 	}
+	if a := list[0]; !slices.Equal(a.Receives, []string{plugins.PermPlayback}) || !slices.Equal(a.Accepted, a.Receives) {
+		t.Fatalf("permissions listed: %+v", a)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE users SET role = 'user' WHERE id = $1", userID); err != nil {
+		t.Fatal(err)
+	}
+	permissionsRoute(t, s, m, id, user.Access)
 	if w := call("DELETE", "/plugins/account/"+id, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("turning off: %d", w.Code)
 	}
@@ -133,6 +141,49 @@ func TestAccountPluginRoutes(t *testing.T) {
 	}
 	if w := call("PUT", "/plugins/account/dev.typetype.missing", `{"acknowledged":true}`); w.Code != http.StatusNotFound {
 		t.Fatalf("an unknown plugin: %d", w.Code)
+	}
+}
+
+// permissionsRoute has an admin refuse what the plugin receives, then give it back, and a plain user fail to.
+func permissionsRoute(t *testing.T, s *Server, m *plugins.Manager, id, userToken string) {
+	t.Helper()
+	ctx := context.Background()
+	boss, err := s.Auth.Register(ctx, "plugin-admin-"+contentPlaybackNonce()+"@test", "a password", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bossID, _, err := s.Auth.Verify(ctx, boss.Access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		s.DB.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", bossID)
+		s.DB.Exec(ctx, "DELETE FROM users WHERE id = $1", bossID)
+	})
+	if _, err := s.DB.Exec(ctx, "UPDATE users SET role = 'admin' WHERE id = $1", bossID); err != nil {
+		t.Fatal(err)
+	}
+	rt := NewRouter()
+	s.pluginAdminRoutes(rt)
+	put := func(token, plugin, body string) int {
+		r := httptest.NewRequest("PUT", "/admin/plugins/"+plugin+"/permissions", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		rt.ServeHTTP(w, r)
+		return w.Code
+	}
+	no := `{"denied":["playback"]}`
+	if c := put(userToken, id, no); c != http.StatusForbidden {
+		t.Fatalf("a user changed what a plugin may receive: %d", c)
+	}
+	if c := put(boss.Access, "dev.typetype.missing", no); c != http.StatusNotFound {
+		t.Fatalf("an unknown plugin: %d", c)
+	}
+	if c := put(boss.Access, id, no); c != http.StatusOK || m.ByID(id).Policy().Grants(plugins.PermPlayback) {
+		t.Fatalf("refusing playback: %d %+v", c, m.ByID(id).Policy())
+	}
+	if c := put(boss.Access, id, `{"denied":[]}`); c != http.StatusOK || !m.ByID(id).Policy().Grants(plugins.PermPlayback) {
+		t.Fatalf("giving playback back: %d %+v", c, m.ByID(id).Policy())
 	}
 }
 

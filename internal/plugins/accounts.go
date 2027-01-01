@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 )
 
 const (
@@ -25,7 +24,8 @@ type BadSetting struct{ Key, Reason string }
 func (e *BadSetting) Error() string { return e.Key + ": " + e.Reason }
 
 // AccountPlugin is a plugin a user may turn on for themselves, as their profile shows it. Secrets never leave the
-// server: SecretsSet only says which ones are filled in.
+// server: SecretsSet only says which ones are filled in. Receives is what the admin lets it ask for, Accepted what
+// this user agreed to: a plugin that came to want more gets nothing more until they accept it.
 type AccountPlugin struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
@@ -34,6 +34,8 @@ type AccountPlugin struct {
 	Tier        string          `json:"tier"`
 	Icon        string          `json:"icon,omitempty"`
 	Receives    []string        `json:"receives"`
+	Accepted    []string        `json:"accepted"`
+	Local       []string        `json:"local"`
 	Fetch       []string        `json:"fetch"`
 	Sockets     []string        `json:"sockets"`
 	Fields      []Setting       `json:"fields"`
@@ -44,67 +46,19 @@ type AccountPlugin struct {
 }
 
 // AccountChange is what a user sends: settings to set (null clears), secrets to set (null clears), and the
-// acknowledgement of the warning, needed to turn the plugin on.
+// acknowledgement of the warning, needed to turn the plugin on. Accept lists what the plugin may receive from now
+// on; left out, a plugin turned on for the first time gets what it plays and nothing else.
 type AccountChange struct {
 	Settings     map[string]any     `json:"settings"`
 	Secrets      map[string]*string `json:"secrets"`
 	Acknowledged bool               `json:"acknowledged"`
+	Accept       []string           `json:"accept"`
 }
 
-// links is who turned which plugin on, kept in memory so a playback report finds its plugins without a query.
-type links struct {
-	mu sync.RWMutex
-	by map[string]map[string]bool
-}
-
-func (l *links) set(plugin, user string, on bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.by == nil {
-		l.by = map[string]map[string]bool{}
-	}
-	if !on {
-		delete(l.by[plugin], user)
-		return
-	}
-	if l.by[plugin] == nil {
-		l.by[plugin] = map[string]bool{}
-	}
-	l.by[plugin][user] = true
-}
-
-func (l *links) replace(by map[string]map[string]bool) {
-	l.mu.Lock()
-	l.by = by
-	l.mu.Unlock()
-}
-
-func (l *links) has(plugin, user string) bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-	return l.by[plugin][user]
-}
-
-func (l *links) dropPlugin(plugin string) {
-	l.mu.Lock()
-	delete(l.by, plugin)
-	l.mu.Unlock()
-}
-
-func (l *links) dropUsers(users []string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, u := range users {
-		for _, set := range l.by {
-			delete(set, u)
-		}
-	}
-}
-
-// accountPlugin is the plugin id when it runs for users and the admin approved what it receives.
+// accountPlugin is the plugin id when it runs for users and the admin lets it receive something.
 func (m *Manager) accountPlugin(id string) (*Plugin, error) {
 	p := m.ByID(id)
-	if p == nil || !p.Manifest().ForAccounts() || !p.Policy().Playback {
+	if p == nil || !p.Manifest().ForAccounts() || len(p.Policy().forAccounts()) == 0 {
 		return nil, ErrNotForAccounts
 	}
 	return p, nil
@@ -115,7 +69,8 @@ func (m *Manager) Accounts(ctx context.Context, user string) ([]AccountPlugin, e
 	out := []AccountPlugin{}
 	for _, p := range m.Active() {
 		man, pol := p.Manifest(), p.Policy()
-		if !man.ForAccounts() || !pol.Playback {
+		receives := pol.forAccounts()
+		if !man.ForAccounts() || len(receives) == 0 {
 			continue
 		}
 		r, err := m.st.get(ctx, man.ID)
@@ -126,15 +81,18 @@ func (m *Manager) Accounts(ctx context.Context, user string) ([]AccountPlugin, e
 			continue
 		}
 		a := AccountPlugin{ID: man.ID, Name: man.Name, Description: man.Description, Version: man.Version, Tier: r.Tier,
-			Icon: IconPath(p.ServiceID, m.IconVersion(p.ServiceID)), Receives: []string{FnPlayback},
-			Fetch: append([]string{}, pol.Fetch...), Sockets: append([]string{}, pol.Sockets...), Fields: man.AccountSettings(), Values: map[string]any{}, SecretsSet: map[string]bool{},
-			CanSeal: m.vault.canSeal()}
+			Icon: IconPath(p.ServiceID, m.IconVersion(p.ServiceID)), Receives: receives, Accepted: []string{},
+			Fetch: append([]string{}, pol.Fetch...), Sockets: append([]string{}, pol.Sockets...), Local: []string{},
+			Fields: man.AccountSettings(), Values: map[string]any{}, SecretsSet: map[string]bool{}, CanSeal: m.vault.canSeal()}
+		if pol.Grants(PermLocal) {
+			a.Local = append(a.Local, pol.Local...)
+		}
 		row, err := m.st.account(ctx, user, man.ID)
 		if err != nil {
 			return nil, err
 		}
 		if row != nil {
-			a.Enabled, a.Values = true, row.Settings
+			a.Enabled, a.Values, a.Accepted = true, row.Settings, row.Accepted
 			if secrets, err := m.vault.open(man.ID, user, row.Sealed); err == nil {
 				for k := range secrets {
 					a.SecretsSet[k] = true
@@ -161,7 +119,10 @@ func (m *Manager) SetAccount(ctx context.Context, user, id string, c AccountChan
 		if !c.Acknowledged {
 			return ErrNeedsWarning
 		}
-		row = &accountRow{User: user, Plugin: id, Settings: map[string]any{}}
+		row = &accountRow{User: user, Plugin: id, Settings: map[string]any{}, Accepted: []string{PermPlayback}}
+	}
+	if c.Accept != nil {
+		row.Accepted = accepted(c.Accept, p.Policy())
 	}
 	fields := p.Manifest().AccountSettings()
 	if err := applySettings(fields, row.Settings, c.Settings); err != nil {
@@ -180,7 +141,7 @@ func (m *Manager) SetAccount(ctx context.Context, user, id string, c AccountChan
 	if err := m.st.putAccount(ctx, row); err != nil {
 		return err
 	}
-	m.links.set(id, user, true)
+	m.links.set(id, user, row.Accepted)
 	m.forgetAccount(id, user)
 	return nil
 }
@@ -193,9 +154,20 @@ func (m *Manager) RemoveAccount(ctx context.Context, user, id string) error {
 	if err := m.st.dropAccount(ctx, user, id); err != nil {
 		return err
 	}
-	m.links.set(id, user, false)
+	m.links.drop(id, user)
 	m.forgetAccount(id, user)
 	return nil
+}
+
+// accepted keeps what a user may agree to: a permission the plugin does not ask for yet is not theirs to give.
+func accepted(list []string, p Policy) []string {
+	out := []string{}
+	for _, perm := range accountPermissions {
+		if slices.Contains(list, perm) && p.asks(perm) {
+			out = append(out, perm)
+		}
+	}
+	return out
 }
 
 func field(fields []Setting, key string) *Setting {
