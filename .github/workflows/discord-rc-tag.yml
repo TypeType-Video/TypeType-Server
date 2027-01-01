@@ -19,14 +19,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Post to Discord
+      - name: Post to Discord and Fluxer
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_RC }}
+          FLUXER: ${{ secrets.FLUXER_WEBHOOK_RC }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          [ -n "$WEBHOOK" ] || { echo "DISCORD_WEBHOOK_RC not set"; exit 0; }
           PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
           if [ -n "$PREV" ]; then
             RANGE="${PREV}..${TAG}"
@@ -44,4 +44,12 @@ jobs:
             --arg desc "$(printf 'Fresh RC, might break, have fun (・ω・)\n\n%s' "$NOTES" | cut -c1-3900)" \
             '{username: "The Lab TV", embeds: [{title: $title, url: $url, description: $desc, color: 15105570}]}' \
             > payload.json
+          # Fluxer never holds Discord up: at most 30 seconds, and a failure is only a warning.
+          # The nonce makes a second try of the same message post nothing.
+          if [ -n "$FLUXER" ]; then
+            jq --arg nonce "$(printf '%s' "$REPO $TAG" | sha256sum | cut -c1-32)" '. + {nonce: $nonce}' payload.json |
+              curl -fsS --max-time 10 --retry 2 --retry-max-time 20 -H "Content-Type: application/json" -d @- "$FLUXER" \
+              || echo "::warning::Fluxer did not take $TAG"
+          fi
+          [ -n "$WEBHOOK" ] || { echo "DISCORD_WEBHOOK_RC not set"; exit 0; }
           curl -fsS -H "Content-Type: application/json" -d @payload.json "$WEBHOOK"
