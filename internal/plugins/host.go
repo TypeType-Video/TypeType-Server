@@ -50,10 +50,15 @@ func (s *callState) inputLimit() int {
 
 // fetch sends a request to an approved public host, or to an approved local address while the plugin runs for a user.
 func (s *callState) fetch(ctx context.Context, req FetchRequest) FetchResponse {
+	if s.account != nil && !s.account.answerBy.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, s.account.answerBy)
+		defer cancel()
+	}
 	if s.account == nil || !strings.HasPrefix(req.URL, "http://") {
 		return s.m.env.fetch.send(ctx, s.m.policy(), req, s.account != nil)
 	}
-	res := fetchLocal(ctx, s.m.env.local, s.m.policy(), req)
+	res := fetchLocal(ctx, s.m.env.local, s.m.policy(), req, s.account.sound)
 	s.account.note(PermLocal, res.Error != nil && res.Error.Code == "forbidden_host")
 	return res
 }

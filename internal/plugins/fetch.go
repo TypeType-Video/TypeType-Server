@@ -107,6 +107,9 @@ func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes b
 	if err != nil {
 		return failure(err)
 	}
+	if len(req.Form) > 0 {
+		return failed("bad_request", "form only works for a local address")
+	}
 	sent, err := requestBody(req, maxRequestBody)
 	if err != nil {
 		return failure(err)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -92,7 +93,7 @@ func serviceAddress(raw string) (string, uint16) {
 }
 
 // fetchLocal sends one request to an address the admin approved. It never follows a redirect: the address is exact.
-func fetchLocal(ctx context.Context, c *http.Client, p Policy, req FetchRequest) FetchResponse {
+func fetchLocal(ctx context.Context, c *http.Client, p Policy, req FetchRequest, sound []byte) FetchResponse {
 	u, err := url.Parse(req.URL)
 	if err != nil || u.User != nil {
 		return failed("bad_url", "malformed URL")
@@ -104,17 +105,27 @@ func fetchLocal(ctx context.Context, c *http.Client, p Policy, req FetchRequest)
 	if err != nil {
 		return failure(err)
 	}
-	body, err := requestBody(req, maxLocalBody)
+	raw, err := requestBody(req, maxLocalBody)
 	if err != nil {
 		return failure(err)
 	}
+	body, size, mime := io.Reader(bytes.NewReader(raw)), int64(len(raw)), ""
+	if len(req.Form) > 0 {
+		if body, size, mime, err = formBody(req.Form, sound); err != nil {
+			return failure(err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, requestTime(req))
 	defer cancel()
-	hr, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
+	hr, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return failed("bad_url", "malformed URL")
 	}
+	hr.ContentLength = size
 	setHeaders(hr, req.Headers)
+	if mime != "" {
+		hr.Header.Set("Content-Type", mime)
+	}
 	res, err := c.Do(hr)
 	if err != nil {
 		return failure(err)
@@ -129,6 +140,9 @@ func fetchLocal(ctx context.Context, c *http.Client, p Policy, req FetchRequest)
 // requestBody is the body of req as bytes, whichever way the plugin wrote it.
 func requestBody(req FetchRequest, limit int) ([]byte, error) {
 	body := []byte(req.Body)
+	if len(req.Form) > 0 && (req.Body != "" || req.BodyBase64 != "") {
+		return nil, &fetchFail{"bad_request", "form comes with another body"}
+	}
 	if req.BodyBase64 != "" {
 		b, err := base64.StdEncoding.DecodeString(req.BodyBase64)
 		if err != nil || req.Body != "" {

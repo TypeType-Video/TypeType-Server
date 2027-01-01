@@ -76,10 +76,10 @@ func TestLocalFetchStaysOnItsAddress(t *testing.T) {
 	p := Policy{Local: []string{"speech:8000"}}
 	ctx := context.Background()
 	raw := base64.StdEncoding.EncodeToString([]byte{0xff, 0xf1, 0, 1})
-	if r := fetchLocal(ctx, c, p, FetchRequest{URL: "http://speech:8000/v1", Method: "POST", BodyBase64: raw}); r.Body != "POST "+raw {
+	if r := fetchLocal(ctx, c, p, FetchRequest{URL: "http://speech:8000/v1", Method: "POST", BodyBase64: raw}, nil); r.Body != "POST "+raw {
 		t.Fatalf("binary body: %+v", r)
 	}
-	if r := fetchLocal(ctx, c, p, FetchRequest{URL: "http://speech:8000/v1", Method: "put", Body: "x"}); r.Body != "PUT eA==" {
+	if r := fetchLocal(ctx, c, p, FetchRequest{URL: "http://speech:8000/v1", Method: "put", Body: "x"}, nil); r.Body != "PUT eA==" {
 		t.Fatalf("PUT: %+v", r)
 	}
 	for _, tc := range []struct {
@@ -94,13 +94,13 @@ func TestLocalFetchStaysOnItsAddress(t *testing.T) {
 		{FetchRequest{URL: "http://speech:8000/away"}, "redirect"},
 		{FetchRequest{URL: "http://speech:8000/slow", TimeoutMs: 50}, "timeout"},
 	} {
-		if r := fetchLocal(ctx, c, p, tc.req); r.Error == nil || r.Error.Code != tc.code {
+		if r := fetchLocal(ctx, c, p, tc.req, nil); r.Error == nil || r.Error.Code != tc.code {
 			t.Errorf("%+v: %+v", tc.req, r)
 		}
 	}
 	real := newLocalClient(nil)
 	p.Local = append(p.Local, ts.Listener.Addr().String())
-	if r := fetchLocal(ctx, real, p, FetchRequest{URL: ts.URL}); r.Error == nil || r.Error.Code != "refused_address" {
+	if r := fetchLocal(ctx, real, p, FetchRequest{URL: ts.URL}, nil); r.Error == nil || r.Error.Code != "refused_address" {
 		t.Fatalf("the server itself, even approved: %+v", r)
 	}
 	st := &callState{m: &module{env: &env{fetch: newFetcher(""), local: c}}}

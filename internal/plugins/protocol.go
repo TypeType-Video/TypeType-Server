@@ -230,6 +230,8 @@ type FetchRequest struct {
 	Body    string            `json:"body,omitempty"`
 	// BodyBase64 is a body that is not text, in place of Body.
 	BodyBase64 string `json:"bodyBase64,omitempty"`
+	// Form is a multipart/form-data body, in place of Body, for a local address only.
+	Form []FormField `json:"form,omitempty"`
 	// TimeoutMs shortens the 10 s limit, so a plugin asking several sources at once can drop a slow one.
 	TimeoutMs int `json:"timeoutMs,omitempty"`
 }

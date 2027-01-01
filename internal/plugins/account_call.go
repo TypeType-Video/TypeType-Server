@@ -21,6 +21,10 @@ type accountCall struct {
 	user    string
 	sess    *session
 	secrets []string
+	// answerBy replaces the usual time of a call, check refuses an answer, sound is what a form may send.
+	answerBy time.Time
+	check    func(json.RawMessage) error
+	sound    []byte
 }
 
 func (a *accountCall) note(perm string, refused bool) {
@@ -65,7 +69,15 @@ func (p *Plugin) runFor(ctx context.Context, fn string, a *accountCall, acct Acc
 	st := &callState{m: m, account: a}
 	var out json.RawMessage
 	err := m.callWith(ctx, fn, in, &out, st)
+	if err == nil && a.check != nil {
+		if bad := a.check(out); bad != nil {
+			err = pluginErr(m.ref, fn, CodeInvalidOutput, bad.Error())
+		}
+	}
 	if err != nil {
+		if err.Code == CodeTimeout && !a.answerBy.IsZero() {
+			err.Source = SourceUpstream
+		}
 		err.Detail = st.account.redact(err.Detail)
 	}
 	took := time.Since(now)
