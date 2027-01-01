@@ -19,7 +19,6 @@ const (
 	soundAhead     = 8 * time.Second
 	soundRetry     = 30 * time.Second
 	soundLeadMs    = 5000
-	soundSlots     = 2
 	soundBehindMs  = 1000
 	soundStartupMs = 500
 )
@@ -45,9 +44,9 @@ type hearing struct {
 	ears  ears
 	user  string
 	ss    *sabr.Session
-	slots chan struct{}
 	mu    sync.Mutex
 	heard map[int]*piece
+	last  <-chan struct{}
 	mute  []aac.Span
 	track aac.Track
 }
@@ -103,7 +102,7 @@ func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
 			delete(l.byID, id)
 		}
 	}
-	h = &hearing{ears: l.ears, user: user, ss: ss, slots: make(chan struct{}, soundSlots), heard: map[int]*piece{}}
+	h = &hearing{ears: l.ears, user: user, ss: ss, heard: map[int]*piece{}}
 	l.byID[ss.ID] = h
 	l.mu.Unlock()
 	for _, seq := range ss.SoundAhead() {
@@ -112,19 +111,21 @@ func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
 	return h
 }
 
-// listen has a piece heard once, whoever asks, and returns what closes when it was.
+// listen has a piece heard once, whoever asks, and returns what closes when it was. Pieces are heard one after the
+// other, so that the one the player waits for has the service for itself.
 func (h *hearing) listen(seq int) <-chan struct{} {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if p := h.heard[seq]; p != nil && (p.again.IsZero() || time.Now().Before(p.again)) {
 		return p.done
 	}
-	p := &piece{done: make(chan struct{})}
-	h.heard[seq] = p
+	p, before := &piece{done: make(chan struct{})}, h.last
+	h.heard[seq], h.last = p, p.done
 	go func() {
 		defer close(p.done)
-		h.slots <- struct{}{}
-		defer func() { <-h.slots }()
+		if before != nil && !h.due(seq) {
+			<-before
+		}
 		if wait, ok := h.hear(seq); !ok {
 			h.mu.Lock()
 			p.again = time.Now().Add(wait)
@@ -132,6 +133,19 @@ func (h *hearing) listen(seq int) <-chan struct{} {
 		}
 	}()
 	return p.done
+}
+
+// due says whether the player needs the piece now.
+func (h *hearing) due(seq int) bool {
+	_, seg, before := h.ss.Sound(seq)
+	if before != nil {
+		before.Release()
+	}
+	if seg == nil {
+		return false
+	}
+	defer seg.Release()
+	return h.ss.PlayerMs() >= seg.StartMs-soundStartupMs
 }
 
 // hear says whether the piece was heard, or how long to wait before it is tried again if the app still wants it.

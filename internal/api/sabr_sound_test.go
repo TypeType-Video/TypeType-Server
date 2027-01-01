@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -204,6 +205,25 @@ func TestASessionOpenedWithoutTheAccountIsHeardForWhoeverPlaysIt(t *testing.T) {
 	r.Header.Set("X-User", "somebody")
 	if b.s.sounds.of(r, b.play(t, "")) != nil {
 		t.Fatal("somebody without the plugin is heard")
+	}
+}
+
+func TestThePieceThePlayerWaitsForIsHeardAlone(t *testing.T) {
+	var at, most, first atomic.Int32
+	b := newSoundBench(t, func(_ context.Context, c plugins.AudioClip) ([]plugins.Moment, bool) {
+		first.CompareAndSwap(0, int32(c.Piece))
+		if n := at.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		time.Sleep(50 * time.Millisecond)
+		at.Add(-1)
+		return nil, true
+	})
+	ss := b.play(t, "listener")
+	b.piece(t, ss, 2, "")
+	b.piece(t, ss, 1, "")
+	if most.Load() != 1 || first.Load() != 1 {
+		t.Fatalf("%d pieces at once, piece %d first", most.Load(), first.Load())
 	}
 }
 
