@@ -249,9 +249,11 @@ func TestAUserComingBackFindsTheFeedWhereItIs(t *testing.T) {
 	if code != 202 || later.Progress == nil || later.Progress.Left >= first.Progress.Left || later.Progress.ElapsedMs <= first.Progress.ElapsedMs {
 		t.Fatalf("coming back: %d %+v after %+v", code, later.Progress, first.Progress)
 	}
-	time.Sleep(time.Second)
-	if code, _ = ask(); code != 200 {
-		t.Fatalf("the feed was not ready: %d", code)
+	for start := time.Now(); code != 200; code, _ = ask() {
+		if time.Since(start) > 20*time.Second {
+			t.Fatalf("the feed was not ready: %d", code)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

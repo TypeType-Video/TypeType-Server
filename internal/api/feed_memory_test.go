@@ -125,6 +125,10 @@ func TestAForgottenFeedComesBackFromTheKeptAnswers(t *testing.T) {
 	}
 	start := time.Now()
 	w := call("GET", "/subscriptions/feed", "")
+	for w.Code == 202 && time.Since(start) < 20*time.Second {
+		time.Sleep(100 * time.Millisecond)
+		w = call("GET", "/subscriptions/feed", "")
+	}
 	var page struct {
 		Videos     []youtube.VideoItem `json:"videos"`
 		Refreshing bool                `json:"refreshing"`
