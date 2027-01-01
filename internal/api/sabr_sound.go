@@ -15,6 +15,8 @@ import (
 const (
 	// soundWait is how long an app waits for a plugin to hear a piece of sound before it gets the piece untouched.
 	soundWait = 3 * time.Second
+	// soundRush is what a plugin keeps of that wait to answer with what it has.
+	soundRush = 400 * time.Millisecond
 	// soundAhead is what a plugin has for a piece the player does not need yet.
 	soundAhead     = 8 * time.Second
 	soundRetry     = 30 * time.Second
@@ -54,10 +56,13 @@ type hearing struct {
 	said  said
 }
 
-// piece is one piece of sound: done closes when it was heard, and again is when to try one that was not.
+// piece is one piece of sound: done closes when it was heard, now when the app has waited for it long enough, and
+// again is when to try one that was not.
 type piece struct {
 	done  chan struct{}
 	again time.Time
+	asked sync.Once
+	now   chan struct{}
 }
 
 func newSounds(store *sabr.Store, e ears, who func(*http.Request) string, read trackOf) *sounds {
@@ -114,28 +119,27 @@ func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
 	return h
 }
 
-// listen has a piece heard once, whoever asks, and returns what closes when it was. Pieces are heard one after the
-// other, so that the one the player waits for has the service for itself.
-func (h *hearing) listen(seq int) <-chan struct{} {
+// listen has a piece heard once, whoever asks, and returns it. Pieces are heard one after the other, so that the one the player waits for has the service for itself.
+func (h *hearing) listen(seq int) *piece {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if p := h.heard[seq]; p != nil && (p.again.IsZero() || time.Now().Before(p.again)) {
-		return p.done
+		return p
 	}
-	p, before := &piece{done: make(chan struct{})}, h.last
+	p, before := &piece{done: make(chan struct{}), now: make(chan struct{})}, h.last
 	h.heard[seq], h.last = p, p.done
 	go func() {
 		defer close(p.done)
 		if before != nil && !h.due(seq) {
 			<-before
 		}
-		if wait, ok := h.hear(seq); !ok {
+		if wait, ok := h.hear(seq, p.now); !ok {
 			h.mu.Lock()
 			p.again = time.Now().Add(wait)
 			h.mu.Unlock()
 		}
 	}()
-	return p.done
+	return p
 }
 
 // due says whether the player needs the piece now.
@@ -152,7 +156,7 @@ func (h *hearing) due(seq int) bool {
 }
 
 // hear says whether the piece was heard, or how long to wait before it is tried again if the app still wants it.
-func (h *hearing) hear(seq int) (again time.Duration, ok bool) {
+func (h *hearing) hear(seq int, now <-chan struct{}) (again time.Duration, ok bool) {
 	init, seg, before := h.ss.Sound(seq)
 	if seg == nil {
 		return 0, false
@@ -186,7 +190,7 @@ func (h *hearing) hear(seq int) (again time.Duration, ok bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	mute, ok := h.ears.Hear(ctx, h.user, clip, plugins.Piece{Sound: sound, Captions: h.captions})
+	mute, ok := h.ears.Hear(ctx, h.user, clip, plugins.Piece{Sound: sound, Captions: h.captions, Now: now})
 	h.mu.Lock()
 	h.track = track
 	for _, m := range mute {
@@ -199,10 +203,12 @@ func (h *hearing) hear(seq int) (again time.Duration, ok bool) {
 // quiet returns the bytes of a piece with what the plugins want silenced, waiting for them at most soundWait. The
 // segment itself stays as YouTube sent it: another reader, or the same one without the plugin, hears all of it.
 func (h *hearing) quiet(ctx context.Context, seg *sabr.Segment) []byte {
+	p := h.listen(seg.Seq)
+	p.asked.Do(func() { time.AfterFunc(soundWait-soundRush, func() { close(p.now) }) })
 	wait := time.NewTimer(soundWait)
 	defer wait.Stop()
 	select {
-	case <-h.listen(seg.Seq):
+	case <-p.done:
 	case <-wait.C:
 	case <-ctx.Done():
 	}

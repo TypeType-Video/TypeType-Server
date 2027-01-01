@@ -42,11 +42,9 @@ func readCaptions(ctx context.Context, s *callState, _ *session, req CaptionsReq
 	if a.piece.Captions == nil {
 		return out
 	}
-	until := time.Now().Add(time.Duration(min(max(req.WaitMs, 0), maxCaptionsWaitMs)) * time.Millisecond)
-	if until.After(a.answerBy) {
-		until = a.answerBy
-	}
-	ctx, cancel := context.WithDeadline(ctx, until)
+	ctx, done := a.asking(ctx)
+	defer done()
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(max(req.WaitMs, 0), maxCaptionsWaitMs))*time.Millisecond)
 	defer cancel()
 	track, ready := a.piece.Captions(ctx)
 	out.Ready, out.Language = ready, track.Language

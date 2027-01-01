@@ -56,10 +56,12 @@ type Moment struct {
 }
 
 // Piece is the sound of a clip, an ADTS stream, and what reads the captions of its video: it waits for them until
-// ctx ends, and is nil when nothing can.
+// ctx ends, and is nil when nothing can. Now closes when the player is about to go on without an answer: what the
+// plugin waits for ends there, so it can still answer with what it has.
 type Piece struct {
 	Sound    []byte
 	Captions func(ctx context.Context) (captions.Track, bool)
+	Now      <-chan struct{}
 }
 
 func (c AudioClip) check(raw json.RawMessage) ([]Moment, error) {
@@ -158,8 +160,8 @@ func (m *Manager) Hear(ctx context.Context, user string, clip AudioClip, piece P
 	return mute, ok
 }
 
-// turn takes one of the places to hear a piece, and gives up at until.
-func (p *Plugin) turn(ctx context.Context, until time.Time) bool {
+// turn takes one of the places to hear a piece, and gives up at until or when now closes.
+func (p *Plugin) turn(ctx context.Context, until time.Time, now <-chan struct{}) bool {
 	select {
 	case p.ears <- struct{}{}:
 		return true
@@ -171,6 +173,7 @@ func (p *Plugin) turn(ctx context.Context, until time.Time) bool {
 	case p.ears <- struct{}{}:
 		return true
 	case <-late.C:
+	case <-now:
 	case <-ctx.Done():
 	}
 	return false
@@ -178,7 +181,8 @@ func (p *Plugin) turn(ctx context.Context, until time.Time) bool {
 
 var errDeaf = errors.New("the plugin gets no sound now")
 
-// hear runs beside the session's queue: a plugin busy with an event still hears the sound in time.
+// hear runs beside the session's queue: a plugin busy with an event still hears the sound in time. Without a place, the
+// plugin may ask nothing more, and answers with what it has.
 func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, piece Piece) ([]Moment, error) {
 	s.signal()
 	if !s.deaf.open(time.Now()) || !p.usage.allow(PermAudio, s.key.user, time.Now()) {
@@ -193,14 +197,15 @@ func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, piece Pie
 	defer cancel()
 	defer context.AfterFunc(s.ctx, cancel)()
 	until, _ := ctx.Deadline()
-	if !p.turn(ctx, until.Add(-audioNeeds)) {
-		p.usage.note(PermAudio, true)
-		return nil, errDeaf
+	answerBy := until.Add(-audioMargin)
+	placed := p.turn(ctx, until.Add(-audioNeeds), piece.Now)
+	if placed {
+		defer func() { <-p.ears }()
+	} else {
+		answerBy = time.Now()
 	}
-	defer func() { <-p.ears }()
-	p.usage.note(PermAudio, false)
-	call := &accountCall{plugin: s.key.plugin, user: s.key.user, sess: s, piece: piece, clip: clip,
-		answerBy: until.Add(-audioMargin)}
+	p.usage.note(PermAudio, !placed)
+	call := &accountCall{plugin: s.key.plugin, user: s.key.user, sess: s, piece: piece, clip: clip, answerBy: answerBy}
 	clip.DeadlineMs = max(time.Until(call.answerBy).Milliseconds(), 0)
 	var mute []Moment
 	call.check = func(raw json.RawMessage) (err error) {
@@ -211,7 +216,9 @@ func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, piece Pie
 	if s.ctx.Err() != nil {
 		return nil, errDeaf
 	}
-	s.deaf.note(time.Now(), err == nil)
+	if placed {
+		s.deaf.note(time.Now(), err == nil)
+	}
 	if err != nil {
 		return nil, err
 	}

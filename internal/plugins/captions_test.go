@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"slices"
 	"testing"
@@ -33,5 +34,28 @@ func TestThePluginReadsTheCaptionsOfItsPiece(t *testing.T) {
 	_, ok = hear(func(ctx context.Context) (captions.Track, bool) { <-ctx.Done(); return captions.Track{}, false })
 	if took := time.Since(started); ok || took < 700*time.Millisecond || took > time.Second {
 		t.Fatalf("late captions: %v after %s", ok, took)
+	}
+}
+
+func TestThePluginStopsWaitingWhenThePlayerDoes(t *testing.T) {
+	m := earsManager(t, func(_ http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	})
+	hears(t, m, "ear-captions", "captions")
+	hears(t, m, "ear-asks", "ask")
+	for _, user := range []string{"ear-captions", "ear-asks"} {
+		now := make(chan struct{})
+		time.AfterFunc(300*time.Millisecond, func() { close(now) })
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		started := time.Now()
+		_, ok := m.Hear(ctx, user, clip, Piece{Sound: []byte("sound"), Now: now, Captions: func(ctx context.Context) (captions.Track, bool) {
+			<-ctx.Done()
+			return captions.Track{}, false
+		}})
+		cancel()
+		if took := time.Since(started); ok || took < 250*time.Millisecond || took > 800*time.Millisecond {
+			t.Fatalf("%s: %v after %s", user, ok, took)
+		}
 	}
 }

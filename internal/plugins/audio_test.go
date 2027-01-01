@@ -205,8 +205,13 @@ func TestAPieceWaitsItsTurnAsLongAsItHasTime(t *testing.T) {
 	for len(p.ears) < audioAtOnce {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, ok := hearWithin(m, "ear-next", audioNeeds+100*time.Millisecond, []byte("sound")); ok {
-		t.Fatal("heard with no room")
+	hears(t, m, "ear-asks", "ask")
+	started := time.Now()
+	if _, ok := hearWithin(m, "ear-asks", audioNeeds+100*time.Millisecond, []byte("sound")); ok || time.Since(started) > time.Second {
+		t.Fatalf("asked its service with no room, for %s", time.Since(started))
+	}
+	if got, ok := hearWithin(m, "ear-next", audioNeeds+100*time.Millisecond, []byte("sound")); !ok || len(got) != 1 {
+		t.Fatalf("what needs no service needs no room: %v %v", got, ok)
 	}
 	time.AfterFunc(2500*time.Millisecond, func() { close(busy) })
 	if got, ok := hearWithin(m, "ear-next", 8*time.Second, []byte("sound")); !ok || len(got) != 1 {

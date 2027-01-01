@@ -91,6 +91,7 @@ type fakeEars struct {
 	sizes map[int]int
 	calls int
 	mute  func(ctx context.Context, c plugins.AudioClip) ([]plugins.Moment, bool)
+	rush  func(now <-chan struct{}) []plugins.Moment
 }
 
 func (f *fakeEars) Hears() bool { return true }
@@ -102,6 +103,9 @@ func (f *fakeEars) Hear(ctx context.Context, _ string, c plugins.AudioClip, piec
 	f.calls++
 	f.clips[c.Piece], f.sizes[c.Piece] = c, len(piece.Sound)
 	f.mu.Unlock()
+	if f.rush != nil {
+		return f.rush(piece.Now), true
+	}
 	return f.mute(ctx, c)
 }
 
@@ -241,5 +245,21 @@ func TestASlowPluginLetsTheSoundGo(t *testing.T) {
 		if took := time.Since(started); took > limit {
 			t.Fatalf("waited %s, want at most %s", took, limit)
 		}
+	}
+}
+
+func TestAPluginAnswersBeforeThePlayerGoesOn(t *testing.T) {
+	b := newSoundBench(t, nil)
+	b.ears.rush = func(now <-chan struct{}) []plugins.Moment {
+		<-now
+		return []plugins.Moment{{StartMs: 0, EndMs: 60_000}}
+	}
+	ss := b.play(t, "listener")
+	started := time.Now()
+	if bytes.Equal(b.piece(t, ss, 1, ""), b.y.pieces[0]) {
+		t.Fatal("the answer came too late")
+	}
+	if took := time.Since(started); took < soundWait-soundRush-500*time.Millisecond || took > soundWait {
+		t.Fatalf("waited %s", took)
 	}
 }

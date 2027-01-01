@@ -29,6 +29,24 @@ type accountCall struct {
 	clip     AudioClip
 }
 
+// asking is ctx for what the plugin waits for: it ends while there is still time to answer.
+func (a *accountCall) asking(ctx context.Context) (context.Context, context.CancelFunc) {
+	if a == nil || a.answerBy.IsZero() {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithDeadline(ctx, a.answerBy)
+	if a.piece.Now != nil {
+		go func() {
+			select {
+			case <-a.piece.Now:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, cancel
+}
+
 func (a *accountCall) note(perm string, refused bool) {
 	if a.sess == nil {
 		return
