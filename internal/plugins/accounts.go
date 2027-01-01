@@ -25,7 +25,8 @@ func (e *BadSetting) Error() string { return e.Key + ": " + e.Reason }
 
 // AccountPlugin is a plugin a user may turn on for themselves, as their profile shows it. Secrets never leave the
 // server: SecretsSet only says which ones are filled in. Receives is what the admin lets it ask for, Accepted what
-// this user agreed to: a plugin that came to want more gets nothing more until they accept it.
+// this user agreed to: a plugin that came to want more gets nothing more until they accept it. Local says the plugin
+// reaches the server's own network, without where: that address is for the admin alone.
 type AccountPlugin struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
@@ -35,7 +36,7 @@ type AccountPlugin struct {
 	Icon        string          `json:"icon,omitempty"`
 	Receives    []string        `json:"receives"`
 	Accepted    []string        `json:"accepted"`
-	Local       []string        `json:"local"`
+	Local       bool            `json:"local"`
 	Fetch       []string        `json:"fetch"`
 	Sockets     []string        `json:"sockets"`
 	Fields      []Setting       `json:"fields"`
@@ -82,11 +83,8 @@ func (m *Manager) Accounts(ctx context.Context, user string) ([]AccountPlugin, e
 		}
 		a := AccountPlugin{ID: man.ID, Name: man.Name, Description: man.Description, Version: man.Version, Tier: r.Tier,
 			Icon: IconPath(p.ServiceID, m.IconVersion(p.ServiceID)), Receives: receives, Accepted: []string{},
-			Fetch: append([]string{}, pol.Fetch...), Sockets: append([]string{}, pol.Sockets...), Local: []string{},
+			Fetch: append([]string{}, pol.Fetch...), Sockets: append([]string{}, pol.Sockets...), Local: pol.Grants(PermLocal),
 			Fields: man.AccountSettings(), Values: map[string]any{}, SecretsSet: map[string]bool{}, CanSeal: m.vault.canSeal()}
-		if pol.Grants(PermLocal) {
-			a.Local = append(a.Local, pol.Local...)
-		}
 		row, err := m.st.account(ctx, user, man.ID)
 		if err != nil {
 			return nil, err
