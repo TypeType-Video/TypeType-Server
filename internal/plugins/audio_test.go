@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"typetype.dev/server/internal/captions"
 	"typetype.dev/server/internal/db"
 )
 
@@ -210,8 +211,17 @@ func TestAPieceWaitsItsTurnAsLongAsItHasTime(t *testing.T) {
 	if _, ok := hearWithin(m, "ear-asks", audioNeeds+100*time.Millisecond, []byte("sound")); ok || time.Since(started) > time.Second {
 		t.Fatalf("asked its service with no room, for %s", time.Since(started))
 	}
-	if got, ok := hearWithin(m, "ear-next", audioNeeds+100*time.Millisecond, []byte("sound")); !ok || len(got) != 1 {
-		t.Fatalf("what needs no service needs no room: %v %v", got, ok)
+	for _, captioned := range []bool{true, false} {
+		ctx, cancel := context.WithTimeout(context.Background(), audioNeeds+100*time.Millisecond)
+		piece := Piece{Sound: []byte("sound")}
+		if captioned {
+			piece.Captions = func(context.Context) (captions.Track, bool) { return captions.Track{}, false }
+		}
+		got, ok := m.Hear(ctx, "ear-next", clip, piece)
+		cancel()
+		if ok != captioned || len(got) != 1 {
+			t.Fatalf("captions %v: what needs no service needs no room, and the rest is heard later: %v %v", captioned, got, ok)
+		}
 	}
 	time.AfterFunc(2500*time.Millisecond, func() { close(busy) })
 	if got, ok := hearWithin(m, "ear-next", 8*time.Second, []byte("sound")); !ok || len(got) != 1 {

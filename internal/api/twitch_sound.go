@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	vodIdle        = 15 * time.Minute
-	vodPiecesAhead = 2
+	vodIdle = 15 * time.Minute
+	// vodPiecesAhead is about a minute: Twitch has no captions to fall back on, so a service that is late, or fails
+	// once, still has time before the player asks.
+	vodPiecesAhead = 6
+	vodPiecesBack  = 2
 	vodFetch       = 10 * time.Second
 	vodListAgain   = 5 * time.Second
 	maxVodPlaylist = 8 << 20
@@ -58,7 +61,7 @@ func (v *vodSounds) of(link vodLink) *vodHearing {
 	id := link.User + "\x00" + link.Video
 	h := v.byID[id]
 	if h == nil {
-		h = &vodHearing{live: v.live, video: link.Video, at: -1, sounds: map[string][]byte{}}
+		h = &vodHearing{live: v.live, video: link.Video, at: -1, sounds: map[string][]byte{}, clocks: map[int]vodClock{}}
 		h.listening = listening{ears: v.ears, user: link.User, src: h, heard: map[int]*piece{}}
 		v.byID[id] = h
 	}
@@ -89,6 +92,13 @@ type vodHearing struct {
 	at     int
 	jumped bool
 	sounds map[string][]byte
+	clocks map[int]vodClock
+}
+
+// vodClock reads the sound of a piece, and says when its first frame plays on the clock every rendition shares.
+type vodClock struct {
+	stream aac.Stream
+	first  int64
 }
 
 // ask notes the piece the player wants, and has the next ones heard before it does. One that does not follow the last
@@ -112,7 +122,7 @@ func (h *vodHearing) due(seq int) bool {
 
 func (h *vodHearing) take(seq int) (clip plugins.AudioClip, sound plugins.Piece, got taken) {
 	h.pieces.Lock()
-	wanted := seq >= h.at-vodPiecesAhead && seq <= h.at+vodPiecesAhead
+	wanted := seq >= h.at-vodPiecesBack && seq <= h.at+vodPiecesAhead
 	h.pieces.Unlock()
 	if !wanted {
 		return clip, sound, takenLater
@@ -134,13 +144,16 @@ func (h *vodHearing) take(seq int) (clip plugins.AudioClip, sound plugins.Piece,
 			}
 		}
 	}
-	s, data, _, err := h.stream(ctx, p)
+	s, data, first, err := h.stream(ctx, p)
 	if errors.Is(err, errNoSound) {
 		return clip, sound, takenNothing
 	}
 	if err != nil {
 		return clip, sound, takenLater
 	}
+	h.pieces.Lock()
+	h.clocks[seq] = vodClock{s, first}
+	h.pieces.Unlock()
 	stream, _ := s.ADTS(lead, data, 0)
 	return clip, plugins.Piece{Sound: stream}, takenSound
 }
