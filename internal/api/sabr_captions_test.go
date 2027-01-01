@@ -14,7 +14,7 @@ import (
 func TestTheCaptionsAreDownloadedOnceAndNeverHoldAPiece(t *testing.T) {
 	var asked atomic.Int32
 	arrive := make(chan struct{})
-	h := &hearing{user: "listener", read: func(_ context.Context, _ *sabr.Session, user string) captions.Track {
+	h := &hearing{listening: listening{user: "listener"}, read: func(_ context.Context, _ *sabr.Session, user string) captions.Track {
 		asked.Add(1)
 		<-arrive
 		return captions.Track{Words: []captions.Word{{StartMs: 1, EndMs: 2, Text: user}}}

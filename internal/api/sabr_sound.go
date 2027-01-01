@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"sync"
-	"time"
 
 	"typetype.dev/server/internal/aac"
 	"typetype.dev/server/internal/plugins"
@@ -13,24 +12,9 @@ import (
 )
 
 const (
-	// soundWait is how long an app waits for a plugin to hear a piece of sound before it gets the piece untouched.
-	soundWait = 3 * time.Second
-	// soundRush is what a plugin keeps of that wait to answer with what it has.
-	soundRush = 400 * time.Millisecond
-	// soundAhead is what a plugin has for a piece the player does not need yet.
-	soundAhead     = 8 * time.Second
-	soundRetry     = 30 * time.Second
-	soundLeadMs    = 5000
 	soundBehindMs  = 1000
 	soundStartupMs = 500
 )
-
-// ears is what the plugins do for it.
-type ears interface {
-	Hears() bool
-	Listens(user string) bool
-	Hear(ctx context.Context, user string, clip plugins.AudioClip, piece plugins.Piece) ([]plugins.Moment, bool)
-}
 
 // sounds follows the sessions whose user has a plugin that hears what they play.
 type sounds struct {
@@ -42,27 +26,13 @@ type sounds struct {
 	byID  map[string]*hearing
 }
 
-// hearing is one such session: the pieces already heard, or being heard, and every moment to silence found so far.
+// hearing is one such session.
 type hearing struct {
-	ears  ears
-	user  string
+	listening
 	ss    *sabr.Session
-	mu    sync.Mutex
-	heard map[int]*piece
-	last  <-chan struct{}
-	mute  []aac.Span
 	track aac.Track
 	read  trackOf
 	said  said
-}
-
-// piece is one piece of sound: done closes when it was heard, now when the app has waited for it long enough, and
-// again is when to try one that was not.
-type piece struct {
-	done  chan struct{}
-	again time.Time
-	asked sync.Once
-	now   chan struct{}
 }
 
 func newSounds(store *sabr.Store, e ears, who func(*http.Request) string, read trackOf) *sounds {
@@ -110,7 +80,8 @@ func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
 			delete(l.byID, id)
 		}
 	}
-	h = &hearing{ears: l.ears, user: user, ss: ss, heard: map[int]*piece{}, read: l.read}
+	h = &hearing{listening: listening{ears: l.ears, user: user, heard: map[int]*piece{}}, ss: ss, read: l.read}
+	h.src = h
 	l.byID[ss.ID] = h
 	l.mu.Unlock()
 	for _, seq := range ss.SoundAhead() {
@@ -119,30 +90,6 @@ func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
 	return h
 }
 
-// listen has a piece heard once, whoever asks, and returns it. Pieces are heard one after the other, so that the one the player waits for has the service for itself.
-func (h *hearing) listen(seq int) *piece {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if p := h.heard[seq]; p != nil && (p.again.IsZero() || time.Now().Before(p.again)) {
-		return p
-	}
-	p, before := &piece{done: make(chan struct{}), now: make(chan struct{})}, h.last
-	h.heard[seq], h.last = p, p.done
-	go func() {
-		defer close(p.done)
-		if before != nil && !h.due(seq) {
-			<-before
-		}
-		if wait, ok := h.hear(seq, p.now); !ok {
-			h.mu.Lock()
-			p.again = time.Now().Add(wait)
-			h.mu.Unlock()
-		}
-	}()
-	return p
-}
-
-// due says whether the player needs the piece now.
 func (h *hearing) due(seq int) bool {
 	_, seg, before := h.ss.Sound(seq)
 	if before != nil {
@@ -155,11 +102,10 @@ func (h *hearing) due(seq int) bool {
 	return h.ss.PlayerMs() >= seg.StartMs-soundStartupMs
 }
 
-// hear says whether the piece was heard, or how long to wait before it is tried again if the app still wants it.
-func (h *hearing) hear(seq int, now <-chan struct{}) (again time.Duration, ok bool) {
+func (h *hearing) take(seq int) (clip plugins.AudioClip, sound plugins.Piece, got taken) {
 	init, seg, before := h.ss.Sound(seq)
 	if seg == nil {
-		return 0, false
+		return clip, sound, takenLater
 	}
 	defer seg.Release()
 	var lead []byte
@@ -169,61 +115,37 @@ func (h *hearing) hear(seq int, now <-chan struct{}) (again time.Duration, ok bo
 	}
 	track, ok := aac.NewTrack(init)
 	if !ok {
-		return 0, true
+		return clip, sound, takenNothing
 	}
 	at := h.ss.PlayerMs()
 	if seg.EndMs() < at-soundBehindMs {
-		return 0, false
+		return clip, sound, takenLater
 	}
-	clip := plugins.AudioClip{VideoURL: "https://www.youtube.com/watch?v=" + h.ss.VideoID, Piece: seq, StartMs: seg.StartMs,
+	clip = plugins.AudioClip{VideoURL: "https://www.youtube.com/watch?v=" + h.ss.VideoID, Piece: seq, StartMs: seg.StartMs,
 		EndMs: seg.EndMs(), Language: soundLanguage(h.ss.Audio), Waiting: at >= seg.StartMs-soundStartupMs}
-	sound, from := track.ADTS(nil, lead, seg.StartMs-soundLeadMs)
-	if len(sound) > 0 {
+	stream, from := track.ADTS(nil, lead, seg.StartMs-soundLeadMs)
+	if len(stream) > 0 {
 		clip.LeadMs = max(seg.StartMs-from, 0)
 	}
-	if sound, _ = track.ADTS(sound, seg.Data(), 0); sound == nil {
-		return 0, true
+	if stream, _ = track.ADTS(stream, seg.Data(), 0); stream == nil {
+		return clip, sound, takenNothing
 	}
-	limit := soundAhead
-	if clip.Waiting {
-		limit = soundWait
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	mute, ok := h.ears.Hear(ctx, h.user, clip, plugins.Piece{Sound: sound, Captions: h.captions, Now: now})
 	h.mu.Lock()
 	h.track = track
-	for _, m := range mute {
-		h.mute = append(h.mute, aac.Span{StartMs: m.StartMs, EndMs: m.EndMs})
-	}
 	h.mu.Unlock()
-	return soundRetry, ok
+	return clip, plugins.Piece{Sound: stream, Captions: h.captions}, takenSound
 }
 
 // quiet returns the bytes of a piece with what the plugins want silenced, waiting for them at most soundWait. The
 // segment itself stays as YouTube sent it: another reader, or the same one without the plugin, hears all of it.
 func (h *hearing) quiet(ctx context.Context, seg *sabr.Segment) []byte {
-	p := h.listen(seg.Seq)
-	p.asked.Do(func() { time.AfterFunc(soundWait-soundRush, func() { close(p.now) }) })
-	wait := time.NewTimer(soundWait)
-	defer wait.Stop()
-	select {
-	case <-p.done:
-	case <-wait.C:
-	case <-ctx.Done():
-	}
-	var spans []aac.Span
-	h.mu.Lock()
-	track := h.track
-	for _, m := range h.mute {
-		if m.StartMs < seg.EndMs() && m.EndMs > seg.StartMs {
-			spans = append(spans, m)
-		}
-	}
-	h.mu.Unlock()
+	spans := h.spans(ctx, seg.Seq, seg.StartMs, seg.EndMs())
 	if len(spans) == 0 {
 		return seg.Data()
 	}
+	h.mu.Lock()
+	track := h.track
+	h.mu.Unlock()
 	data := bytes.Clone(seg.Data())
 	track.Mute(data, spans)
 	return data
