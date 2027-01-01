@@ -29,11 +29,11 @@ func TestCheckLinksNamesThePluginThatOwnsTheHost(t *testing.T) {
 	mod := loadFixture(t, testRuntime(Limits{}), "good", map[string]any{"hosts": []any{"tube.example.org"}})
 	m.byID[mod.ref.ID] = newPlugin(1000, mod, nil, quiet)
 	var taken *HostTakenError
-	err := m.checkLinks("org.example.other", Policy{URLs: mod.policy.URLs})
+	err := m.checkLinks("org.example.other", Policy{URLs: mod.policy().URLs})
 	if !errors.As(err, &taken) || taken.Plugin.ID != mod.ref.ID {
 		t.Fatalf("checkLinks = %v, want the host taken by %s", err, mod.ref.ID)
 	}
-	if err := m.checkLinks(mod.ref.ID, mod.policy); err != nil {
+	if err := m.checkLinks(mod.ref.ID, mod.policy()); err != nil {
 		t.Fatalf("a plugin never conflicts with itself: %v", err)
 	}
 	if err := m.checkLinks("org.example.other", Policy{URLs: []string{"elsewhere.example.net"}}); err != nil {

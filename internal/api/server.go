@@ -76,6 +76,8 @@ type Server struct {
 	refusals         *refusals
 	blocks           *blocks
 	near             neighbours
+	sounds           *sounds
+	vodSounds        *vodSounds
 }
 
 type zones struct {
@@ -117,6 +119,10 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 		return d.SignatureTimestamp, nil
 	})
 	srv.startPlugins()
+	srv.sounds = newSounds(srv.Sabr, srv.plugins, srv.optionalUserID, srv.spokenCaptions)
+	if srv.twitch != nil {
+		srv.vodSounds = newVodSounds(srv.twitch, srv.plugins, srv.plugins.SignMedia)
+	}
 	srv.startHomeWarm()
 	srv.startBiliRefresh()
 	srv.startAcceptance()

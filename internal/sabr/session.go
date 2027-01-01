@@ -165,6 +165,7 @@ type Session struct {
 	requests        atomic.Int64
 	firstRound      atomic.Pointer[RoundTiming]
 	protection      atomic.Int32
+	served          atomic.Int64
 }
 
 const (

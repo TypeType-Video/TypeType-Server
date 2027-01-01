@@ -41,6 +41,12 @@ func accountFixture(t testing.TB) []byte {
 	return build(t, "account", "account")
 }
 
+// greedyFixture is the next version of that plugin, which wants the history too.
+func greedyFixture(t testing.TB) []byte {
+	t.Helper()
+	return build(t, "account", "more")
+}
+
 func build(t testing.TB, dir, flavour string) []byte {
 	t.Helper()
 	v, _ := fixtureOnce.LoadOrStore(dir+"/"+flavour, sync.OnceValues(func() ([]byte, error) {

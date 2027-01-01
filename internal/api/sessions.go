@@ -109,7 +109,7 @@ func (s *Server) sessionRoutes(rt *Router) {
 			}
 			np := s.activity.report(user, kind, &req, r.UserAgent(), err == nil && st.ActiveSessionsEnabled, keyed)
 			if kind == "stop" || kind != "activity" && np != nil {
-				s.plugins.Playback(user, playbackEvent(kind, np, &req))
+				s.plugins.Playback(user, req.player(), playbackEvent(kind, np, &req))
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
@@ -120,20 +120,24 @@ func (s *Server) sessionRoutes(rt *Router) {
 	rt.Handle("POST", "/sessions/playback/stop", handle("stop"))
 }
 
+// player tells one app of a user from another.
+func (r *activityRequest) player() string {
+	device, client := "", ""
+	if r.DeviceID != nil {
+		device = *r.DeviceID
+	}
+	if r.ClientName != nil {
+		client = *r.ClientName
+	}
+	return device + "|" + client
+}
+
 // report records the session when the admin turned session tracking on, and the presence only for a user who
 // holds a presence key, as ActiveSessionService and PresenceService do separately. It returns what plays now,
 // nil once playback stopped.
 func (a *activity) report(user, kind string, req *activityRequest, ua string, sessions, presence bool) *nowPlaying {
 	now := time.Now().UnixMilli()
-	device := ""
-	if req.DeviceID != nil {
-		device = *req.DeviceID
-	}
-	client := ""
-	if req.ClientName != nil {
-		client = *req.ClientName
-	}
-	id := user + "|" + device + "|" + client
+	id := user + "|" + req.player()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k, v := range a.sessions {
@@ -201,7 +205,7 @@ func playbackEvent(kind string, np *nowPlaying, req *activityRequest) plugins.Pl
 		ev.ChannelName = *t
 	}
 	if t := text(np.Thumbnail, 2000); t != nil {
-		ev.Thumbnail = *t
+		ev.Thumbnail = plugins.PublicImage(*t)
 	}
 	if t := text(req.ChannelURL, 2000); t != nil {
 		ev.ChannelURL = *t

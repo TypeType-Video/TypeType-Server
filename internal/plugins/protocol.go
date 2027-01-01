@@ -13,10 +13,11 @@ const (
 	FnComments   = "comments"
 	FnTrending   = "trending"
 	FnPlayback   = "playback"
+	FnAudio      = "audio"
 )
 
 // Capabilities a manifest may declare; each one maps to the exported function of the same name.
-var Capabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending, FnPlayback}
+var Capabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending, FnPlayback, FnAudio}
 
 // serviceCapabilities make a plugin a service: it shows in the service picker and owns links.
 var serviceCapabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending}
@@ -39,12 +40,14 @@ type Manifest struct {
 // Network lists every host the plugin may reach. Each list holds host names, "*.example.org" wildcards, or
 // "setting:<key>" to take the hosts from an admin setting. Media may also hold "*": any public host, which the admin
 // sees as such before approving. Sockets are the hosts a plugin may hold a WebSocket open to, for a user who turned
-// it on.
+// it on. Local holds "setting:<key>" only: addresses inside the server's network, which the admin types in and a
+// plugin cannot know.
 type Network struct {
 	Fetch   []string `json:"fetch"`
 	Media   []string `json:"media"`
 	URLs    []string `json:"urls"`
 	Sockets []string `json:"sockets,omitempty"`
+	Local   []string `json:"local,omitempty"`
 }
 
 type Setting struct {
@@ -225,6 +228,10 @@ type FetchRequest struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
 	Body    string            `json:"body,omitempty"`
+	// BodyBase64 is a body that is not text, in place of Body.
+	BodyBase64 string `json:"bodyBase64,omitempty"`
+	// Form is a multipart/form-data body, in place of Body, for a local address only.
+	Form []FormField `json:"form,omitempty"`
 	// TimeoutMs shortens the 10 s limit, so a plugin asking several sources at once can drop a slow one.
 	TimeoutMs int `json:"timeoutMs,omitempty"`
 }

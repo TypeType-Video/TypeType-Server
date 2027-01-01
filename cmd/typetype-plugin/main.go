@@ -27,6 +27,7 @@ const usage = `usage:
   typetype-plugin run [flags] plugin.wasm resolve <url>
   typetype-plugin run [flags] plugin.wasm playback <playing|paused|stopped> [video url] [title]
   typetype-plugin session [flags] plugin.wasm <playing|paused|stopped> [video url] [title]
+  typetype-plugin audio [flags] plugin.wasm <sound.aac> [start in ms]
 
 TYPETYPE_PLUGIN_CACHE names a directory that keeps compiled modules between runs.
 
@@ -56,6 +57,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	verbose := fs.Bool("v", false, "print the plugin logs; logs of calls made for an account are never printed")
 	accountPath := fs.String("account", "", `JSON file with {"settings": {...}, "secrets": {...}}, as a user would fill them in`)
 	gateway := fs.String("gateway", "", "session: host=127.0.0.1:port sends the sockets of an approved host to a local plain WebSocket server")
+	history := fs.String("history", "", "session: JSON file with a list of history items, newest first, that tt_history reads")
+	vtt := fs.String("captions", "", "audio: WebVTT file with automatic YouTube captions, that tt_captions reads")
 	wait := fs.Duration("wait", 30*time.Second, "session: how long to keep the session open for sockets and timers")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -79,12 +82,15 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	ctx := context.Background()
-	if args[0] == "session" {
+	if args[0] == "session" || args[0] == "audio" {
 		acct, err := readAccount(*accountPath)
 		if err != nil {
 			return err
 		}
-		return session(ctx, wasm, settings, acct, *gateway, *wait, rest[1:], log, stdout)
+		if args[0] == "audio" {
+			return audio(ctx, wasm, settings, acct, rest[1:], *vtt, log, stdout, stderr)
+		}
+		return session(ctx, wasm, settings, acct, *gateway, *history, *wait, rest[1:], log, stdout)
 	}
 	rt := plugins.NewRuntime(plugins.Limits{}, &plugins.MemoryKV{}, log, "", os.Getenv("TYPETYPE_PLUGIN_CACHE"))
 	started := time.Now()

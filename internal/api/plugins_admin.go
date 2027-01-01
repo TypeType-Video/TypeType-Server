@@ -151,6 +151,14 @@ func (s *Server) pluginAdminRoutes(rt *Router) {
 			pluginAdminError(w, r, s.plugins.SetSettings(r.Context(), r.PathValue("id"), req.Settings, req.Approve))
 		}
 	}))
+	rt.Handle("PUT", "/admin/plugins/{id}/permissions", admin(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Denied []string `json:"denied"`
+		}
+		if decodeOr(w, r, &req, "Invalid request body") {
+			pluginAdminError(w, r, s.plugins.SetDenied(r.Context(), r.PathValue("id"), req.Denied))
+		}
+	}))
 	rt.Handle("DELETE", "/admin/plugins/{id}", admin(func(w http.ResponseWriter, r *http.Request) {
 		pluginAdminError(w, r, s.plugins.Uninstall(r.Context(), r.PathValue("id")))
 	}))

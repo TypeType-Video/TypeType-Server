@@ -251,7 +251,8 @@ func pickQuery(r *http.Request, names ...string) url.Values {
 }
 
 func (s *Server) twitchRoutes(rt *Router) {
-	relay := func(path func(*http.Request) (string, string, bool), params []string, withUser bool) http.HandlerFunc {
+	type change func(r *http.Request, user string, res liveResponse) liveResponse
+	relay := func(path func(*http.Request) (string, string, bool), params []string, withUser bool, changes ...change) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			p, name, ok := path(r)
 			if !ok {
@@ -271,7 +272,11 @@ func (s *Server) twitchRoutes(rt *Router) {
 					token = a.AccessToken
 				}
 			}
-			writeLive(w, s.twitch.do(r.Context(), "GET", p, pickQuery(r, params...), nil, token))
+			res := s.twitch.do(r.Context(), "GET", p, pickQuery(r, params...), nil, token)
+			for _, apply := range changes {
+				res = apply(r, user, res)
+			}
+			writeLive(w, res)
 		}
 	}
 	static := func(p string) func(*http.Request) (string, string, bool) {
@@ -292,7 +297,11 @@ func (s *Server) twitchRoutes(rt *Router) {
 	rt.Handle("GET", "/twitch/channels/{login}/videos", relay(param("login", twitchLoginRe, "/v1/channels/{}/videos"), page, false))
 	rt.Handle("GET", "/twitch/channels/{login}/clips", relay(param("login", twitchLoginRe, "/v1/channels/{}/clips"), page, false))
 	rt.Handle("GET", "/twitch/live/{login}", relay(param("login", twitchLoginRe, "/v1/live/{}"), nil, true))
-	rt.Handle("GET", "/twitch/videos/{id}", relay(param("id", twitchIDRe, "/v1/videos/{}"), nil, true))
+	heard := func(r *http.Request, user string, res liveResponse) liveResponse {
+		return s.vodSounds.through(user, r.PathValue("id"), res)
+	}
+	rt.Handle("GET", "/twitch/videos/{id}", relay(param("id", twitchIDRe, "/v1/videos/{}"), nil, true, heard))
+	rt.Handle("GET", "/twitch/heard/{token}/{file}", s.twitchHeard)
 	rt.Handle("GET", "/twitch/videos/{id}/comments", relay(param("id", twitchIDRe, "/v1/videos/{}/comments"), []string{"offset", "cursor"}, true))
 	rt.Handle("GET", "/twitch/videos/{id}/chapters", relay(param("id", twitchIDRe, "/v1/videos/{}/chapters"), nil, true))
 	rt.Handle("GET", "/twitch/clips/{slug}", relay(param("slug", twitchSlugRe, "/v1/clips/{}"), nil, false))

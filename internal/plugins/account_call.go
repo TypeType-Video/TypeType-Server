@@ -21,6 +21,39 @@ type accountCall struct {
 	user    string
 	sess    *session
 	secrets []string
+	// answerBy replaces the usual time of a call, check refuses an answer, piece is what a form
+	// may send and clip where it is.
+	answerBy time.Time
+	check    func(json.RawMessage) error
+	piece    Piece
+	clip     AudioClip
+}
+
+// asking is ctx for what the plugin waits for: it ends while there is still time to answer.
+func (a *accountCall) asking(ctx context.Context) (context.Context, context.CancelFunc) {
+	if a == nil || a.answerBy.IsZero() {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithDeadline(ctx, a.answerBy)
+	if a.piece.Now != nil {
+		go func() {
+			select {
+			case <-a.piece.Now:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, cancel
+}
+
+func (a *accountCall) note(perm string, refused bool) {
+	if a.sess == nil {
+		return
+	}
+	if p := a.sess.m.ByID(a.plugin); p != nil {
+		p.usage.note(perm, refused)
+	}
 }
 
 func (a *accountCall) mentions(s string) bool {
@@ -56,7 +89,15 @@ func (p *Plugin) runFor(ctx context.Context, fn string, a *accountCall, acct Acc
 	st := &callState{m: m, account: a}
 	var out json.RawMessage
 	err := m.callWith(ctx, fn, in, &out, st)
+	if err == nil && a.check != nil {
+		if bad := a.check(out); bad != nil {
+			err = pluginErr(m.ref, fn, CodeInvalidOutput, bad.Error())
+		}
+	}
 	if err != nil {
+		if err.Code == CodeTimeout && !a.answerBy.IsZero() {
+			err.Source = SourceUpstream
+		}
 		err.Detail = st.account.redact(err.Detail)
 	}
 	took := time.Since(now)

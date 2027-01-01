@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -64,4 +65,18 @@ func (m *Manager) SignMediaUntil(id, raw string, exp int64) string {
 
 func (m *Manager) VerifyMedia(token string) (id, raw string, exp int64, ok bool) {
 	return m.media.Verify(token, time.Now())
+}
+
+// PublicImage is where an image really is. The web shows images through the proxy of the instance, whose address a
+// plugin has no reason to learn, and the links signed for a service plugin only open on the instance: those give
+// nothing.
+func PublicImage(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil && (strings.HasSuffix(u.Path, "/proxy") || strings.HasSuffix(u.Path, "/proxy/image")) {
+		u, err = url.Parse(u.Query().Get("url"))
+	}
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || strings.Contains(u.Path, "/plugins/media/") {
+		return ""
+	}
+	return u.String()
 }

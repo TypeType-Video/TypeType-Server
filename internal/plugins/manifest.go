@@ -56,7 +56,7 @@ func (m *Manifest) Validate() error {
 		return err
 	}
 	for name, hosts := range map[string][]string{"fetch": m.Network.Fetch, "media": m.Network.Media, "urls": m.Network.URLs,
-		"sockets": m.Network.Sockets} {
+		"sockets": m.Network.Sockets, "local": m.Network.Local} {
 		if err := m.validateHosts(name, hosts); err != nil {
 			return err
 		}
@@ -104,14 +104,25 @@ func (m *Manifest) validateAccount() error {
 	if !m.ForAccounts() {
 		switch {
 		case m.Account != nil:
-			return fmt.Errorf("account: only a plugin with the %s capability runs for a user", FnPlayback)
+			return fmt.Errorf("account: only a plugin with the %s or %s capability runs for a user", FnPlayback, FnAudio)
 		case len(m.Network.Sockets) > 0:
 			return fmt.Errorf("network.sockets: only a plugin with the %s capability may open sockets", FnPlayback)
+		case len(m.Network.Local) > 0:
+			return fmt.Errorf("network.local: only a plugin with the %s or %s capability may reach a local address", FnPlayback, FnAudio)
 		}
 		return nil
 	}
+	if len(m.Network.Sockets) > 0 && !m.Has(FnPlayback) {
+		return fmt.Errorf("network.sockets: only a plugin with the %s capability may open sockets", FnPlayback)
+	}
+	if m.Has(FnAudio) && len(m.Network.Local) == 0 {
+		return fmt.Errorf("network.local: a plugin with the %s capability needs the address the sound goes to", FnAudio)
+	}
 	if m.Account == nil {
 		return nil
+	}
+	if m.Account.History && !m.Has(FnPlayback) {
+		return fmt.Errorf("account.history: only a plugin with the %s capability reads the history", FnPlayback)
 	}
 	return validateSettings("account.settings", m.Account.Settings, maxAccountFields, SettingString, SettingBool, SettingSecret)
 }
@@ -126,6 +137,9 @@ func (m *Manifest) validateHosts(name string, hosts []string) error {
 				return fmt.Errorf("network.%s[%d]: %q names no list setting", name, i, h)
 			}
 			continue
+		}
+		if name == "local" {
+			return fmt.Errorf("network.local[%d]: %q must be setting:<key>, the admin gives the address", i, h)
 		}
 		if h == "*" && name == "media" {
 			continue
@@ -154,7 +168,7 @@ func (m *Manifest) IsService() bool {
 }
 
 // ForAccounts says whether the server calls the plugin for users who turn it on for themselves.
-func (m *Manifest) ForAccounts() bool { return m.Has(FnPlayback) }
+func (m *Manifest) ForAccounts() bool { return m.Has(FnPlayback) || m.Has(FnAudio) }
 
 // AccountSettings lists what a user fills in to turn the plugin on, secrets included.
 func (m *Manifest) AccountSettings() []Setting {

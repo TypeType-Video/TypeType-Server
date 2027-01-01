@@ -159,3 +159,25 @@ func TestSessionAgainstALocalGateway(t *testing.T) {
 		t.Fatal("the session printed the secret")
 	}
 }
+
+func TestAudioOfAFile(t *testing.T) {
+	wasm := buildPlugin(t, "ears")
+	frame := []byte{0xff, 0xf1, 0x50, 0x80, 0x01, 0xff, 0xfc, 0x21, 0x10, 0x04, 0x60, 0x8c, 0x1c, 0, 0}
+	sound := filepath.Join(t.TempDir(), "sound.aac")
+	if err := os.WriteFile(sound, bytes.Repeat(frame, 431), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"audio", wasm, sound, "20000"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(stdout.String()); got != `{"mute":[{"startMs":23000,"endMs":25000}]}` {
+		t.Fatalf("answer %s", got)
+	}
+	if err := run([]string{"audio", wasm, wasm}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "not an AAC stream") {
+		t.Fatalf("a file that is not sound: %v", err)
+	}
+	if err := run([]string{"audio", buildPlugin(t, "account"), sound}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "does not hear") {
+		t.Fatalf("a plugin that does not hear: %v", err)
+	}
+}

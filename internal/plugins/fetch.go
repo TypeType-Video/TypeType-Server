@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -82,30 +83,38 @@ func (f *fetcher) do(ctx context.Context, p Policy, req FetchRequest) FetchRespo
 	return f.send(ctx, p, req, false)
 }
 
-// send is do with writes: PUT, PATCH and DELETE only pass for a plugin that runs for a user who turned it on, since
-// a service plugin only reads public data.
-func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes bool) FetchResponse {
+// requestMethod is the method of req. PUT, PATCH and DELETE only pass for a plugin that runs for a user who turned it
+// on (writes), since a service plugin only reads public data.
+func requestMethod(req FetchRequest, writes bool) (string, error) {
 	method := strings.ToUpper(req.Method)
-	if method == "" {
-		method = http.MethodGet
-	}
 	switch method {
+	case "":
+		return http.MethodGet, nil
 	case http.MethodGet, http.MethodPost, http.MethodHead:
+		return method, nil
 	case http.MethodPut, http.MethodPatch, http.MethodDelete:
-		if !writes {
-			return failed("bad_request", "method "+method+" only works while the plugin runs for a user")
+		if writes {
+			return method, nil
 		}
-	default:
-		return failed("bad_request", "method "+method+" not allowed")
+		return "", &fetchFail{"bad_request", "method " + method + " only works while the plugin runs for a user"}
 	}
-	if len(req.Body) > maxRequestBody {
-		return failed("bad_request", "request body too large")
+	return "", &fetchFail{"bad_request", "method " + method + " not allowed"}
+}
+
+// send is do with writes, for a plugin that runs for a user.
+func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes bool) FetchResponse {
+	method, err := requestMethod(req, writes)
+	if err != nil {
+		return failure(err)
 	}
-	limit := fetchTimeout
-	if t := time.Duration(req.TimeoutMs) * time.Millisecond; t > 0 && t < limit {
-		limit = t
+	if len(req.Form) > 0 {
+		return failed("bad_request", "form only works for a local address")
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	sent, err := requestBody(req, maxRequestBody)
+	if err != nil {
+		return failure(err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTime(req))
 	defer cancel()
 	target := req.URL
 	for hop := 0; ; hop++ {
@@ -114,16 +123,11 @@ func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes b
 			return failure(err)
 		}
 		var body io.Reader
-		if req.Body != "" && method != http.MethodGet && method != http.MethodHead {
-			body = strings.NewReader(req.Body)
+		if len(sent) > 0 && method != http.MethodGet && method != http.MethodHead {
+			body = bytes.NewReader(sent)
 		}
 		hr, _ := http.NewRequestWithContext(ctx, method, u.String(), body)
-		hr.Header.Set("User-Agent", fetchUserAgent)
-		for k, v := range req.Headers {
-			if !droppedHeaders[strings.ToLower(k)] {
-				hr.Header.Set(k, v)
-			}
-		}
+		setHeaders(hr, req.Headers)
 		res, err := f.client.Do(hr)
 		if err != nil {
 			return failure(err)
@@ -168,6 +172,8 @@ func failure(err error) FetchResponse {
 	switch {
 	case errors.As(err, &ff):
 		return failed(ff.code, ff.detail)
+	case errors.Is(err, errNotLocal):
+		return failed("refused_address", errNotLocal.Error())
 	case errors.Is(err, netguard.ErrNonPublic):
 		return failed("private_address", err.Error())
 	case errors.Is(err, context.DeadlineExceeded):

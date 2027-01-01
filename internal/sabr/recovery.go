@@ -41,7 +41,7 @@ func (st *Store) videoBlocked(ctx context.Context, videoID string, err error) bo
 // failReload ends a session whose reload the token service could not mint: a video YouTube refuses to everyone
 // ends it for good, anything else is the session YouTube no longer serves.
 func (s *Session) failReload(ctx context.Context, err error) {
-	if s.store.videoBlocked(ctx, s.VideoID, err) {
+	if s.UserID != ProbeUser && s.store.videoBlocked(ctx, s.VideoID, err) {
 		s.fail(FailVideoBlocked, "reload: "+err.Error())
 		return
 	}

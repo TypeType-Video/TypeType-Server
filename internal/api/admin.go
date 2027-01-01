@@ -110,6 +110,7 @@ func (s *Server) adminRoutes(rt *Router) {
 				plain(w, r, http.StatusNotFound, "User not found")
 				return
 			}
+			s.plugins.SuspensionsChanged(r.Context())
 			w.WriteHeader(http.StatusNoContent)
 		})
 	}

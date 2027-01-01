@@ -71,10 +71,7 @@ func (s *Server) startAcceptance() {
 	a.probe = a.accepts
 	a.candidate = func(ctx context.Context) (string, error) { return s.Sabr.Token().Candidate(ctx) }
 	a.promote = func(ctx context.Context, g string) error { return s.Sabr.Token().Promote(ctx, g) }
-	a.player = func(ctx context.Context, videoID, candidate string) error {
-		_, err := s.Sabr.Token().Fresh(ctx, videoID, candidate)
-		return err
-	}
+	a.player = a.serves
 	if a.rotation != nil {
 		s.YT.OnCut(a.rotation.settled)
 	}
@@ -206,47 +203,4 @@ func (a *acceptance) accepted() {
 	a.proven.Store(true)
 	a.health.set(youtubeOK)
 	a.s.refusals.accepted()
-}
-
-// accepts is SabrEgressExitCheck: a session opened two minutes into the video, with the lightest H.264 video, is
-// accepted (protection 1 with a request answered) or not (on hold, refused, or nothing within 10 s). YouTube
-// serves the start of a video even to a session on hold, so only a start away from zero tells. The playback info is
-// fresh, from the candidate session when one is given: a cached one may come from a session already replaced. A video
-// the player refuses may have been removed since it was played, so the reference video then decides.
-func (a *acceptance) accepts(ctx context.Context, videoID string, atMs int64, candidate string) bool {
-	info, err := a.s.Sabr.Token().Fresh(ctx, videoID, candidate)
-	if err != nil {
-		if refusalOf(err) != nil && videoID != referenceVideo {
-			return a.accepts(ctx, referenceVideo, checkAtMs, candidate)
-		}
-		return false
-	}
-	audio := info.SelectAudio(0, "")
-	var video *sabr.Format
-	for i := range info.Formats {
-		f := &info.Formats[i]
-		if f.IsVideo() && strings.Contains(f.MimeType, "avc1") && (video == nil || f.Height < video.Height ||
-			f.Height == video.Height && f.Bitrate < video.Bitrate) {
-			video = f
-		}
-	}
-	if audio == nil || video == nil {
-		return false
-	}
-	ss := a.s.Sabr.Create(info, videoID, sabr.ProbeUser, video, audio, atMs, false, 0)
-	defer a.s.Sabr.Release(ss)
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) && ctx.Err() == nil {
-		if kind, _ := ss.Failure(); kind != "" {
-			return false
-		}
-		switch p := ss.Protection(); {
-		case p >= 2:
-			return false
-		case p == 1 && ss.Requests() > 0:
-			return true
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	return false
 }

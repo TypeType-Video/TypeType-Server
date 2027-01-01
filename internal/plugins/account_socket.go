@@ -168,7 +168,7 @@ func openSocket(ctx context.Context, s *callState, sess *session, req SocketOpen
 		return refused("bad_request", "a socket id is 1 to 40 letters, digits, dots, dashes or underscores")
 	case err != nil || u.Scheme != "wss" || u.User != nil || u.Port() != "" && u.Port() != "443":
 		return refused("bad_url", "wss:// on the default port required")
-	case !s.m.policy.AllowsSocket(u.Hostname()):
+	case !s.m.policy().AllowsSocket(u.Hostname()):
 		return refused("forbidden_host", u.Hostname()+" is not in network.sockets")
 	}
 	d := s.m.env.sockets
