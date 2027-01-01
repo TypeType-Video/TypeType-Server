@@ -123,16 +123,18 @@ func (h *vodHearing) quiet(ctx context.Context, seq int) func([]byte) []byte {
 	if len(spans) == 0 {
 		return nil
 	}
-	s, _, first, err := h.stream(fetch, p)
-	if err != nil {
+	h.pieces.Lock()
+	clock, known := h.clocks[seq]
+	h.pieces.Unlock()
+	if !known {
 		return nil
 	}
 	for i := range spans {
-		spans[i].StartMs += first - p.startMs
-		spans[i].EndMs += first - p.startMs
+		spans[i].StartMs += clock.first - p.startMs
+		spans[i].EndMs += clock.first - p.startMs
 	}
 	return func(segment []byte) []byte {
-		s.Mute(segment, spans)
+		clock.stream.Mute(segment, spans)
 		return segment
 	}
 }

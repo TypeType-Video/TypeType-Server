@@ -135,12 +135,12 @@ func TestTheNextPiecesOfAVodAreHeardAheadWithTheSoundBefore(t *testing.T) {
 	b := newVodBench(t)
 	b.get(t, "listener", "segment.ts?piece=2&x=2&s=2")
 	h := b.of(vodLink{User: "listener", Video: "42", Audio: "a=1"})
-	for _, seq := range []int{2, 3, 4} {
+	for _, seq := range []int{2, 3, 4, 5} {
 		<-h.listen(seq).done
 	}
 	b.ears.mu.Lock()
 	defer b.ears.mu.Unlock()
-	if len(b.ears.clips) != 3 || b.ears.calls != 3 {
+	if len(b.ears.clips) != 4 || b.ears.calls != 4 {
 		t.Fatalf("%d pieces heard in %d calls", len(b.ears.clips), b.ears.calls)
 	}
 	for seq, c := range b.ears.clips {
