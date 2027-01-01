@@ -29,6 +29,7 @@ type Store struct {
 	onHold   func(reason, videoID string, atMs int64)
 	onBlock  func(ctx context.Context, videoID string, err error) bool
 	onRound  func(videoID string, t RoundTiming)
+	onSound  func(s *Session, seq int)
 }
 
 type prewarmed struct {

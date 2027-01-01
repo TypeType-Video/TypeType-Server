@@ -515,6 +515,7 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 				free = append(free, p)
 				continue
 			}
+			sound := false
 			s.mu.Lock()
 			if p.live {
 				s.endLiveLocked(p.t, p.seg)
@@ -531,11 +532,15 @@ func (s *Session) readUMP(r *bufio.Reader, in *Info, cookie *[]byte, out *roundR
 				s.bytes += int64(len(p.seg.data))
 				out.media++
 				s.served.Add(1)
+				sound = p.t == s.tracks[audioTrack]
 			} else {
 				p.seg.Release()
 			}
 			s.notify()
 			s.mu.Unlock()
+			if sound {
+				s.soundDone(p.seg.Seq)
+			}
 			free = append(free, p)
 		case 31:
 			if in.Broadcast {
