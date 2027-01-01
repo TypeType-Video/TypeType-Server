@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"typetype.dev/server/internal/aac"
+	"typetype.dev/server/internal/captions"
 	"typetype.dev/server/internal/plugins"
 )
 
 const answerWithin = 8 * time.Second
 
 // audio gives the plugin one AAC file as a piece of a video and prints what it wants silenced.
-func audio(ctx context.Context, wasm []byte, settings map[string]any, acct plugins.AccountRef, args []string, log *slog.Logger, stdout, stderr io.Writer) error {
+func audio(ctx context.Context, wasm []byte, settings map[string]any, acct plugins.AccountRef, args []string, captionsPath string, log *slog.Logger, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("audio needs an AAC file, as ffmpeg -i in.m4a -c:a copy out.aac writes")
 	}
@@ -37,6 +38,15 @@ func audio(ctx context.Context, wasm []byte, settings map[string]any, acct plugi
 		}
 		clip.EndMs += clip.StartMs
 	}
+	piece := plugins.Piece{Sound: sound}
+	if captionsPath != "" {
+		vtt, err := os.ReadFile(captionsPath)
+		if err != nil {
+			return err
+		}
+		track := captions.Read(vtt)
+		piece.Captions = func(context.Context) (captions.Track, bool) { return track, len(track.Words) > 0 }
+	}
 	sb, err := plugins.NewSandbox(ctx, wasm, settings, acct, nil, os.Getenv("TYPETYPE_PLUGIN_CACHE"), log, nil)
 	if err != nil {
 		return err
@@ -45,7 +55,7 @@ func audio(ctx context.Context, wasm []byte, settings map[string]any, acct plugi
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
-	mute, err := sb.Hear(ctx, clip, sound)
+	mute, err := sb.Hear(ctx, clip, piece)
 	if err != nil {
 		return err
 	}

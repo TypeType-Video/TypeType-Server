@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"typetype.dev/server/internal/captions"
 )
 
 const (
@@ -51,6 +53,13 @@ type AudioAnswer struct {
 type Moment struct {
 	StartMs int64 `json:"startMs"`
 	EndMs   int64 `json:"endMs"`
+}
+
+// Piece is the sound of a clip, an ADTS stream, and what reads the captions of its video: it waits for them until
+// ctx ends, and is nil when nothing can.
+type Piece struct {
+	Sound    []byte
+	Captions func(ctx context.Context) (captions.Track, bool)
 }
 
 func (c AudioClip) check(raw json.RawMessage) ([]Moment, error) {
@@ -127,9 +136,9 @@ func (m *Manager) Listens(user string) bool {
 	return false
 }
 
-// Hear gives a piece of sound to every plugin that hears what user plays and returns what they want silenced. sound
-// is the ADTS stream, and ctx has the deadline. ok is false when one of them had no answer in time.
-func (m *Manager) Hear(ctx context.Context, user string, clip AudioClip, sound []byte) (mute []Moment, ok bool) {
+// Hear gives a piece of sound to every plugin that hears what user plays and returns what they want silenced. ctx has
+// the deadline. ok is false when one of them had no answer in time.
+func (m *Manager) Hear(ctx context.Context, user string, clip AudioClip, piece Piece) (mute []Moment, ok bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	ok = true
@@ -139,7 +148,7 @@ func (m *Manager) Hear(ctx context.Context, user string, clip AudioClip, sound [
 			continue
 		}
 		wg.Go(func() {
-			got, err := m.sessions.get(sessKey{plugin: id, user: user}).hear(ctx, p, clip, sound)
+			got, err := m.sessions.get(sessKey{plugin: id, user: user}).hear(ctx, p, clip, piece)
 			mu.Lock()
 			defer mu.Unlock()
 			mute, ok = append(mute, got...), ok && err == nil
@@ -170,7 +179,7 @@ func (p *Plugin) turn(ctx context.Context, until time.Time) bool {
 var errDeaf = errors.New("the plugin gets no sound now")
 
 // hear runs beside the session's queue: a plugin busy with an event still hears the sound in time.
-func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, sound []byte) ([]Moment, error) {
+func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, piece Piece) ([]Moment, error) {
 	s.signal()
 	if !s.deaf.open(time.Now()) || !p.usage.allow(PermAudio, s.key.user, time.Now()) {
 		p.usage.note(PermAudio, true)
@@ -190,7 +199,8 @@ func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, sound []b
 	}
 	defer func() { <-p.ears }()
 	p.usage.note(PermAudio, false)
-	call := &accountCall{plugin: s.key.plugin, user: s.key.user, sess: s, sound: sound, answerBy: until.Add(-audioMargin)}
+	call := &accountCall{plugin: s.key.plugin, user: s.key.user, sess: s, piece: piece, clip: clip,
+		answerBy: until.Add(-audioMargin)}
 	clip.DeadlineMs = max(time.Until(call.answerBy).Milliseconds(), 0)
 	var mute []Moment
 	call.check = func(raw json.RawMessage) (err error) {

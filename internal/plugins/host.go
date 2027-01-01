@@ -58,7 +58,7 @@ func (s *callState) fetch(ctx context.Context, req FetchRequest) FetchResponse {
 	if s.account == nil || !strings.HasPrefix(req.URL, "http://") {
 		return s.m.env.fetch.send(ctx, s.m.policy(), req, s.account != nil)
 	}
-	res := fetchLocal(ctx, s.m.env.local, s.m.policy(), req, s.account.sound)
+	res := fetchLocal(ctx, s.m.env.local, s.m.policy(), req, s.account.piece.Sound)
 	s.account.note(PermLocal, res.Error != nil && res.Error.Code == "forbidden_host")
 	return res
 }

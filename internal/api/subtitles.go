@@ -29,6 +29,7 @@ type subtitles struct {
 	memBytes int
 	permits  chan struct{}
 	client   *http.Client
+	rest     rest
 }
 
 type subtitleEntry struct {

@@ -32,6 +32,13 @@ func (s *Session) PlainSound() bool {
 	return !s.info.Broadcast
 }
 
+// Captions lists the caption tracks YouTube named with the video.
+func (s *Session) Captions() []Caption {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.info.Captions
+}
+
 // Sound returns a piece of sound already here, the one before it when it is still here too, each to Release, and
 // the track's init. Unlike Media it neither waits nor counts as the client asking for it.
 func (s *Session) Sound(seq int) (init []byte, seg, before *Segment) {

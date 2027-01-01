@@ -121,6 +121,7 @@ func (st *subtitles) get(ctx context.Context, sel subtitleSel) subtitleResult {
 		return subtitleResult{outcome: subUnavailable}
 	}
 	res := st.load(ctx, sel)
+	st.rest.note(time.Now(), res.outcome)
 	if res.outcome == subReady {
 		e := subtitleEntry{Content: string(res.content), IsLive: res.live, at: time.Now()}
 		st.remember(k, e)

@@ -21,10 +21,12 @@ type accountCall struct {
 	user    string
 	sess    *session
 	secrets []string
-	// answerBy replaces the usual time of a call, check refuses an answer, sound is what a form may send.
+	// answerBy replaces the usual time of a call, check refuses an answer, piece is what a form
+	// may send and clip where it is.
 	answerBy time.Time
 	check    func(json.RawMessage) error
-	sound    []byte
+	piece    Piece
+	clip     AudioClip
 }
 
 func (a *accountCall) note(perm string, refused bool) {

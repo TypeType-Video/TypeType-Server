@@ -67,7 +67,7 @@ var clip = AudioClip{VideoURL: "https://example.org/v", Piece: 2, StartMs: 10_00
 func hearWithin(m *Manager, user string, limit time.Duration, sound []byte) ([]Moment, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	return m.Hear(ctx, user, clip, sound)
+	return m.Hear(ctx, user, clip, Piece{Sound: sound})
 }
 
 func TestOnlyWhoAcceptedIsHeard(t *testing.T) {

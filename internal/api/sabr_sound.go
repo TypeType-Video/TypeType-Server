@@ -27,7 +27,7 @@ const (
 type ears interface {
 	Hears() bool
 	Listens(user string) bool
-	Hear(ctx context.Context, user string, clip plugins.AudioClip, sound []byte) ([]plugins.Moment, bool)
+	Hear(ctx context.Context, user string, clip plugins.AudioClip, piece plugins.Piece) ([]plugins.Moment, bool)
 }
 
 // sounds follows the sessions whose user has a plugin that hears what they play.
@@ -35,6 +35,7 @@ type sounds struct {
 	ears  ears
 	store *sabr.Store
 	who   func(*http.Request) string
+	read  trackOf
 	mu    sync.Mutex
 	byID  map[string]*hearing
 }
@@ -49,6 +50,8 @@ type hearing struct {
 	last  <-chan struct{}
 	mute  []aac.Span
 	track aac.Track
+	read  trackOf
+	said  said
 }
 
 // piece is one piece of sound: done closes when it was heard, and again is when to try one that was not.
@@ -57,8 +60,8 @@ type piece struct {
 	again time.Time
 }
 
-func newSounds(store *sabr.Store, e ears, who func(*http.Request) string) *sounds {
-	l := &sounds{ears: e, store: store, who: who, byID: map[string]*hearing{}}
+func newSounds(store *sabr.Store, e ears, who func(*http.Request) string, read trackOf) *sounds {
+	l := &sounds{ears: e, store: store, who: who, read: read, byID: map[string]*hearing{}}
 	store.SetOnSound(func(ss *sabr.Session, seq int) {
 		l.mu.Lock()
 		h := l.byID[ss.ID]
@@ -102,7 +105,7 @@ func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
 			delete(l.byID, id)
 		}
 	}
-	h = &hearing{ears: l.ears, user: user, ss: ss, heard: map[int]*piece{}}
+	h = &hearing{ears: l.ears, user: user, ss: ss, heard: map[int]*piece{}, read: l.read}
 	l.byID[ss.ID] = h
 	l.mu.Unlock()
 	for _, seq := range ss.SoundAhead() {
@@ -183,7 +186,7 @@ func (h *hearing) hear(seq int) (again time.Duration, ok bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	mute, ok := h.ears.Hear(ctx, h.user, clip, sound)
+	mute, ok := h.ears.Hear(ctx, h.user, clip, plugins.Piece{Sound: sound, Captions: h.captions})
 	h.mu.Lock()
 	h.track = track
 	for _, m := range mute {

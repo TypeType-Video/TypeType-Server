@@ -34,6 +34,7 @@ var refAccountHost = []refFunction{
 	{"tt_timer_set", "", TimerSet{}, HostResult{}},
 	{"tt_timer_clear", "", Handle{}, HostResult{}},
 	{"tt_history", "", HistoryRequest{}, HistoryPage{}},
+	{"tt_captions", "", CaptionsRequest{}, CaptionsPage{}},
 }
 
 var refTypes = []any{
@@ -42,6 +43,7 @@ var refTypes = []any{
 	Resolved{}, PluginReport{}, FetchRequest{}, FormField{}, FetchResponse{}, KVSet{}, Account{}, AccountRef{}, PlaybackRequest{},
 	PlaybackEvent{}, SocketMessage{}, TimerRequest{}, SocketOpen{}, SocketSend{}, TimerSet{}, Handle{}, HostResult{},
 	HistoryRequest{}, HistoryPage{}, HistoryItem{}, AudioRequest{}, AudioClip{}, AudioAnswer{}, Moment{},
+	CaptionsRequest{}, CaptionsPage{}, CaptionWord{},
 }
 
 // Reference writes the protocol reference in Markdown from the types the server decodes, so the published

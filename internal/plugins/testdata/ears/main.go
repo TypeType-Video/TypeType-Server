@@ -10,6 +10,9 @@ import (
 //go:wasmimport extism:host/user tt_http_fetch
 func ttFetch(uint64) uint64
 
+//go:wasmimport extism:host/user tt_captions
+func ttCaptions(uint64) uint64
+
 func host(fn func(uint64) uint64, v any) []byte {
 	b, _ := json.Marshal(v)
 	in := pdk.AllocateBytes(b)
@@ -60,6 +63,16 @@ func audio() int32 {
 		mute = []moment{{req.Clip.EndMs, req.Clip.StartMs}}
 	case "trap":
 		panic("no")
+	case "captions":
+		var page struct {
+			Ready bool     `json:"ready"`
+			Words []moment `json:"words"`
+		}
+		json.Unmarshal(host(ttCaptions, map[string]any{"waitMs": 60_000}), &page)
+		if mute = page.Words; !page.Ready {
+			pdk.OutputJSON(map[string]any{"error": map[string]string{"code": "unavailable"}})
+			return 0
+		}
 	case "ask":
 		var addresses []string
 		raw, _ := pdk.GetConfig("service")

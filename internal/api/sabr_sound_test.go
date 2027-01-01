@@ -97,10 +97,10 @@ func (f *fakeEars) Hears() bool { return true }
 
 func (f *fakeEars) Listens(user string) bool { return user == "listener" }
 
-func (f *fakeEars) Hear(ctx context.Context, _ string, c plugins.AudioClip, sound []byte) ([]plugins.Moment, bool) {
+func (f *fakeEars) Hear(ctx context.Context, _ string, c plugins.AudioClip, piece plugins.Piece) ([]plugins.Moment, bool) {
 	f.mu.Lock()
 	f.calls++
-	f.clips[c.Piece], f.sizes[c.Piece] = c, len(sound)
+	f.clips[c.Piece], f.sizes[c.Piece] = c, len(piece.Sound)
 	f.mu.Unlock()
 	return f.mute(ctx, c)
 }
@@ -115,7 +115,7 @@ func newSoundBench(t *testing.T, mute func(context.Context, plugins.AudioClip) (
 	y := newToneYoutube(t)
 	s := &Server{Log: slog.New(slog.DiscardHandler), Sabr: sabr.NewStore(sabr.Options{TokenURL: y.URL, Idle: time.Minute, BudgetBytes: 64 << 20}), blocks: newBlocks()}
 	e := &fakeEars{clips: map[int]plugins.AudioClip{}, sizes: map[int]int{}, mute: mute}
-	s.sounds = newSounds(s.Sabr, e, func(r *http.Request) string { return r.Header.Get("X-User") })
+	s.sounds = newSounds(s.Sabr, e, func(r *http.Request) string { return r.Header.Get("X-User") }, nil)
 	return &soundBench{s: s, y: y, ears: e}
 }
 

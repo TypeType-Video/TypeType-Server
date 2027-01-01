@@ -87,5 +87,6 @@ func accountHostFunctions() map[string]func(context.Context, *callState, []byte)
 		"tt_timer_set":    accountHost("tt_timer_set", refused, setTimer),
 		"tt_timer_clear":  accountHost("tt_timer_clear", refused, clearTimer),
 		"tt_history":      accountHost("tt_history", noHistory, readHistory),
+		"tt_captions":     accountHost("tt_captions", noCaptions, readCaptions),
 	}
 }
