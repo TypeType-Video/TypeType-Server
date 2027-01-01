@@ -181,6 +181,10 @@ func (p *Plugin) turn(ctx context.Context, until time.Time, now <-chan struct{})
 
 var errDeaf = errors.New("the plugin gets no sound now")
 
+// errUnheard is a piece that got no place and has no captions: what the plugin remembered of it counts, and it is heard
+// later if there is still time.
+var errUnheard = errors.New("the piece waited too long for a place")
+
 // hear runs beside the session's queue: a plugin busy with an event still hears the sound in time. Without a place, the
 // plugin may ask nothing more, and answers with what it has.
 func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, piece Piece) ([]Moment, error) {
@@ -221,6 +225,9 @@ func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, piece Pie
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !placed && piece.Captions == nil {
+		return mute, errUnheard
 	}
 	return mute, nil
 }
