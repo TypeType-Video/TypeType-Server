@@ -20,6 +20,12 @@ func ttSocketOpen(uint64) uint64
 //go:wasmimport extism:host/user tt_socket_send
 func ttSocketSend(uint64) uint64
 
+//go:wasmimport extism:host/user tt_history
+func ttHistory(uint64) uint64
+
+// flavour "more" is the same plugin after an update that wants the history too.
+var flavour = "account"
+
 type result struct {
 	Ok    bool `json:"ok"`
 	Error *struct {
@@ -61,11 +67,15 @@ type account struct {
 
 //go:wasmexport info
 func info() int32 {
+	version, history := "1.0.0", false
+	if flavour == "more" {
+		version, history = "2.0.0", true
+	}
 	return ok(map[string]any{
-		"id": "dev.typetype.account", "version": "1.0.0", "api": 1, "name": "Account", "license": "GPL-3.0-only",
+		"id": "dev.typetype.account", "version": version, "api": 1, "name": "Account", "license": "GPL-3.0-only",
 		"capabilities": []string{"playback"},
 		"network":      map[string]any{"fetch": []string{"api.example.org"}, "sockets": []string{"gateway.example.org"}},
-		"account": map[string]any{"settings": []map[string]any{{"key": "token", "label": "Token", "type": "secret"},
+		"account": map[string]any{"history": history, "settings": []map[string]any{{"key": "token", "label": "Token", "type": "secret"},
 			{"key": "name", "label": "Name", "type": "string"}}},
 	})
 }
@@ -75,8 +85,10 @@ func playback() int32 {
 	var req struct {
 		Account account `json:"account"`
 		Event   struct {
-			State string `json:"state"`
-			Title string `json:"title"`
+			Session     string `json:"session"`
+			State       string `json:"state"`
+			Title       string `json:"title"`
+			ChannelName string `json:"channelName"`
 		} `json:"event"`
 	}
 	pdk.InputJSON(&req)
@@ -105,6 +117,11 @@ func playback() int32 {
 		}
 		got := outcome(host(ttSocketOpen, map[string]any{"id": "gw", "url": target, "headers": map[string]string{"Authorization": secret}}))
 		host(ttKVSet, map[string]any{"key": "open", "value": "open|" + got})
+	case "history":
+		page := host(ttHistory, map[string]any{"cursor": req.Event.ChannelName, "limit": 2})
+		host(ttKVSet, map[string]any{"key": "last", "value": "history|" + string(page)})
+	case "session":
+		host(ttKVSet, map[string]any{"key": req.Event.State + "-" + req.Event.ChannelName, "value": req.Event.Session})
 	case "timer":
 		return ok(json.RawMessage(host(ttTimerSet, map[string]any{"id": "beat", "delayMs": 1000})))
 	case "record", "":
