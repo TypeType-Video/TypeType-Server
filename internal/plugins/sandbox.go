@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"typetype.dev/server/internal/netguard"
@@ -37,13 +38,14 @@ func NewSandbox(ctx context.Context, wasm []byte, settings map[string]any, acct 
 	}
 	if !p.Manifest().ForAccounts() {
 		p.Close()
-		return nil, errors.New("the plugin does not receive playback")
+		return nil, errors.New("the plugin does not run for users")
 	}
 	id := p.Ref().ID
 	m.mu.Lock()
 	m.byID[id] = p
 	m.mu.Unlock()
 	s := &Sandbox{m: m, p: p, key: sessKey{plugin: id, user: "test"}}
+	m.links.set(id, s.key.user, accountPermissions)
 	m.sessions.get(s.key).acct = &acct
 	return s, nil
 }
@@ -54,6 +56,20 @@ func (s *Sandbox) Playback(ev PlaybackEvent) {
 		ev.At = time.Now().UnixMilli()
 	}
 	s.m.sessions.get(s.key).setPlayback(ev)
+}
+
+// History is what tt_history reads from now on, newest first.
+func (s *Sandbox) History(items []HistoryItem) {
+	s.m.history = func(_ context.Context, _ string, _ int64, after string, limit int) (HistoryPage, error) {
+		from, _ := strconv.Atoi(after)
+		from = min(max(from, 0), len(items))
+		to := min(from+limit, len(items))
+		page := HistoryPage{Items: append([]HistoryItem{}, items[from:to]...)}
+		if to < len(items) {
+			page.NextCursor = cursorOf(0, strconv.Itoa(to))
+		}
+		return page, nil
+	}
 }
 
 // Close ends the session, which closes its sockets and stops its timers, and frees the plugin.

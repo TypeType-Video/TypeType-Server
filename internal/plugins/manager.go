@@ -28,6 +28,8 @@ type Options struct {
 	MediaKey       []byte
 	SecretKey      string
 	AccountKey     []byte
+	// Own are the URLs of the services TypeType uses, which no plugin reaches as a local address.
+	Own []string
 }
 
 // Manager owns every installed plugin: it loads them, routes requests to them and applies admin changes.
@@ -50,6 +52,7 @@ type Manager struct {
 	icons    map[int]string
 	ready    chan struct{}
 	trace    func(fn string, took time.Duration, err *Error)
+	history  func(ctx context.Context, user string, at int64, id string, limit int) (HistoryPage, error)
 }
 
 var errUnapproved = errors.New("the approved network policy does not cover this plugin")
@@ -59,10 +62,11 @@ func NewManager(db *pgxpool.Pool, kv KV, log *slog.Logger, o Options) *Manager {
 	if o.CacheDir != "" {
 		compileDir = o.CacheDir + "/compiled"
 	}
-	m := &Manager{rt: NewRuntime(o.Limits, kv, log, o.Proxy, compileDir), st: &store{db: db}, cat: newCatalog(),
+	m := &Manager{rt: NewRuntime(o.Limits, kv, log, o.Proxy, compileDir, o.Own...), st: &store{db: db}, cat: newCatalog(),
 		media: &signer{key: o.MediaKey}, vault: newVault(o.SecretKey, o.AccountKey), links: &links{}, playing: &playing{},
 		log: log, byID: map[string]*Plugin{}, bySvc: map[int]*Plugin{}, fails: map[string]string{}, ready: make(chan struct{})}
 	m.sessions = &sessionTable{by: map[sessKey]*session{}, m: m}
+	m.history = m.st.history
 	return m
 }
 
@@ -114,10 +118,11 @@ func (m *Manager) activate(ctx context.Context, r *record, wasm []byte) error {
 	if err != nil {
 		return err
 	}
-	if mod.ref.ID != r.ID || !r.Policy.Covers(mod.policy) {
+	if mod.ref.ID != r.ID || !r.Policy.Covers(mod.policy()) {
 		mod.close(ctx)
 		return errUnapproved
 	}
+	mod.deny(r.Policy.Denied)
 	m.register(r.ServiceID, mod)
 	return nil
 }

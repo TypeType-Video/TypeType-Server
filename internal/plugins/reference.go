@@ -32,6 +32,7 @@ var refAccountHost = []refFunction{
 	{"tt_socket_close", "", Handle{}, HostResult{}},
 	{"tt_timer_set", "", TimerSet{}, HostResult{}},
 	{"tt_timer_clear", "", Handle{}, HostResult{}},
+	{"tt_history", "", HistoryRequest{}, HistoryPage{}},
 }
 
 var refTypes = []any{
@@ -39,6 +40,7 @@ var refTypes = []any{
 	VideoItem{}, ChannelItem{}, Video{}, Streams{}, StreamFile{}, Subtitle{}, Channel{}, CommentPage{}, Comment{},
 	Resolved{}, PluginReport{}, FetchRequest{}, FetchResponse{}, KVSet{}, Account{}, AccountRef{}, PlaybackRequest{},
 	PlaybackEvent{}, SocketMessage{}, TimerRequest{}, SocketOpen{}, SocketSend{}, TimerSet{}, Handle{}, HostResult{},
+	HistoryRequest{}, HistoryPage{}, HistoryItem{},
 }
 
 // Reference writes the protocol reference in Markdown from the types the server decodes, so the published
@@ -70,6 +72,8 @@ func Reference(w io.Writer) {
 		{"Playback states", strings.Join([]string{StatePlaying, StatePaused, StateStopped}, ", ")},
 		{"Report codes", strings.Join([]string{ReportNotFound, ReportBlocked, ReportUnavailable, ReportBadInput, ReportUnsupported}, ", ")},
 		{"Stream file kinds", strings.Join([]string{FileMuxed, FileVideo, FileAudio}, ", ")},
+		{"Permissions", strings.Join(permissions, ", ")},
+		{"History errors", strings.Join(historyErrors, ", ")},
 		{"Link kinds", strings.Join([]string{KindVideo, KindChannel, KindUnknown}, ", ")},
 	}
 	fmt.Fprintln(w, "\n| Name | Values |\n| --- | --- |")
@@ -102,6 +106,8 @@ func Reference(w io.Writer) {
 		{"Socket reopen", fmt.Sprintf("%s after the far end drops one, doubling up to %d min while they keep dropping", refDuration(reopenBase), reopenMax/time.Minute)},
 		{"Timers per user", fmt.Sprint(maxTimers)},
 		{"Timer delay", fmt.Sprintf("%s to %d min", refDuration(minTimerDelay), maxTimerDelay/time.Minute)},
+		{"History page", fmt.Sprintf("%d items by default, %d at most", defaultHistoryPage, maxHistoryPage)},
+		{"History pages", fmt.Sprintf("%d per user and %d per plugin each minute", historyPerUserMin, historyPerMin)},
 		{"Playback reminder", fmt.Sprintf("every %d min while nothing changes", resendEvery/time.Minute)},
 		{"Stopped after silence", fmt.Sprintf("%d min", stopAfter/time.Minute)},
 		{"Session idle", fmt.Sprintf("%d min", sessionIdle/time.Minute)},

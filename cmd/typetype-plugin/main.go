@@ -56,6 +56,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	verbose := fs.Bool("v", false, "print the plugin logs; logs of calls made for an account are never printed")
 	accountPath := fs.String("account", "", `JSON file with {"settings": {...}, "secrets": {...}}, as a user would fill them in`)
 	gateway := fs.String("gateway", "", "session: host=127.0.0.1:port sends the sockets of an approved host to a local plain WebSocket server")
+	history := fs.String("history", "", "session: JSON file with a list of history items, newest first, that tt_history reads")
 	wait := fs.Duration("wait", 30*time.Second, "session: how long to keep the session open for sockets and timers")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -84,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return session(ctx, wasm, settings, acct, *gateway, *wait, rest[1:], log, stdout)
+		return session(ctx, wasm, settings, acct, *gateway, *history, *wait, rest[1:], log, stdout)
 	}
 	rt := plugins.NewRuntime(plugins.Limits{}, &plugins.MemoryKV{}, log, "", os.Getenv("TYPETYPE_PLUGIN_CACHE"))
 	started := time.Now()

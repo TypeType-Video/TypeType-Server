@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +17,7 @@ import (
 
 // session runs the plugin as the server would for one user for wait: the playback event, then every socket message
 // and timer it leads to, each printed as it happens.
-func session(ctx context.Context, wasm []byte, settings map[string]any, acct plugins.AccountRef, gateway string,
+func session(ctx context.Context, wasm []byte, settings map[string]any, acct plugins.AccountRef, gateway, history string,
 	wait time.Duration, args []string, log *slog.Logger, stdout io.Writer) error {
 	ev, err := playbackEvent(args)
 	if err != nil {
@@ -29,6 +30,16 @@ func session(ctx context.Context, wasm []byte, settings map[string]any, acct plu
 			return errors.New("gateway is host=127.0.0.1:port")
 		}
 		gateways[host] = addr
+	}
+	var past []plugins.HistoryItem
+	if history != "" {
+		b, err := os.ReadFile(history)
+		if err == nil {
+			err = json.Unmarshal(b, &past)
+		}
+		if err != nil {
+			return fmt.Errorf("history: %w", err)
+		}
 	}
 	var mu sync.Mutex
 	done := false
@@ -48,6 +59,7 @@ func session(ctx context.Context, wasm []byte, settings map[string]any, acct plu
 	if err != nil {
 		return err
 	}
+	sb.History(past)
 	sb.Playback(ev)
 	time.Sleep(wait)
 	sb.Close()
@@ -68,5 +80,5 @@ func playbackEvent(args []string) (plugins.PlaybackEvent, error) {
 	if state != plugins.StatePlaying && state != plugins.StatePaused && state != plugins.StateStopped {
 		return plugins.PlaybackEvent{}, errors.New("playback needs playing, paused or stopped")
 	}
-	return plugins.PlaybackEvent{State: state, VideoURL: arg(1), Title: arg(2), At: time.Now().UnixMilli()}, nil
+	return plugins.PlaybackEvent{Session: "test", State: state, VideoURL: arg(1), Title: arg(2), At: time.Now().UnixMilli()}, nil
 }
