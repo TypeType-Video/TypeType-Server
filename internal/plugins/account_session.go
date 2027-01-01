@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -22,8 +23,8 @@ type job struct {
 }
 
 // session is one user's running link to one plugin: their account as the plugin sees it, and a queue so the plugin
-// handles that user's events one at a time and in order. Only the newest playback state waits in the queue; a
-// state that was never delivered is out of date anyway.
+// handles that user's events one at a time and in order. Only the newest playback state of each of their players
+// waits in the queue; a state that was never delivered is out of date anyway.
 type session struct {
 	key      sessKey
 	m        *Manager
@@ -31,7 +32,7 @@ type session struct {
 	cancel   context.CancelFunc
 	wake     chan struct{}
 	mu       sync.Mutex
-	playback *PlaybackEvent
+	playback []PlaybackEvent
 	jobs     []job
 	acct     *AccountRef
 	res      resources
@@ -48,7 +49,13 @@ func (s *session) push(j job) {
 
 func (s *session) setPlayback(ev PlaybackEvent) {
 	s.mu.Lock()
-	s.playback = &ev
+	i := slices.IndexFunc(s.playback, func(w PlaybackEvent) bool { return w.Session == ev.Session })
+	switch {
+	case i >= 0:
+		s.playback[i] = ev
+	case len(s.playback) < maxSessionJobs:
+		s.playback = append(s.playback, ev)
+	}
 	s.mu.Unlock()
 	s.signal()
 }
@@ -63,9 +70,9 @@ func (s *session) signal() {
 func (s *session) next() (job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.playback != nil {
-		ev := *s.playback
-		s.playback = nil
+	if len(s.playback) > 0 {
+		ev := s.playback[0]
+		s.playback = s.playback[1:]
 		return job{fn: FnPlayback, in: func(a AccountRef) any { return PlaybackRequest{Account: a, Event: ev} }}, true
 	}
 	if len(s.jobs) == 0 {

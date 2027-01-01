@@ -25,6 +25,7 @@ func accountManager(t *testing.T) (*Manager, *MemoryKV) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	lockPluginSystem(t, pool)
 	kv := &MemoryKV{}
 	m := NewManager(pool, kv, quiet, Options{CacheDir: filepath.Join(fixtureDir, "manager"), SecretKey: testSecretKey, AccountKey: []byte("ids")})
 	pool.Exec(ctx, "DELETE FROM plugin_accounts WHERE plugin_id = 'dev.typetype.account'")
@@ -52,7 +53,7 @@ func lastEvent(kv *MemoryKV, want string) string {
 func TestPlaybackReachesOnlyUsersWhoTurnedThePluginOn(t *testing.T) {
 	m, kv := accountManager(t)
 	ctx := context.Background()
-	m.Playback("user-off", PlaybackEvent{State: StatePlaying, Title: "record"})
+	m.Playback("user-off", "tv", PlaybackEvent{State: StatePlaying, Title: "record"})
 	time.Sleep(200 * time.Millisecond)
 	if v := lastEvent(kv, ""); v != "" {
 		t.Fatalf("a user who never turned the plugin on reached it: %q", v)
@@ -65,7 +66,7 @@ func TestPlaybackReachesOnlyUsersWhoTurnedThePluginOn(t *testing.T) {
 	if err := m.SetAccount(ctx, "user-on", "dev.typetype.account", change); err != nil {
 		t.Fatal(err)
 	}
-	m.Playback("user-on", PlaybackEvent{State: StatePlaying, Title: "record"})
+	m.Playback("user-on", "tv", PlaybackEvent{State: StatePlaying, Title: "record"})
 	seen := lastEventWhenSet(kv)
 	parts := strings.Split(seen, "|")
 	if len(parts) != 3 || parts[0] != StatePlaying || parts[2] != "me" || parts[1] == "" || strings.Contains(parts[1], "user-on") {
@@ -75,7 +76,7 @@ func TestPlaybackReachesOnlyUsersWhoTurnedThePluginOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	kv.Set(ctx, "plugin:dev.typetype.account:last", "", 0)
-	m.Playback("user-on", PlaybackEvent{State: StatePaused, Title: "record"})
+	m.Playback("user-on", "tv", PlaybackEvent{State: StatePaused, Title: "record"})
 	time.Sleep(200 * time.Millisecond)
 	if v := lastEvent(kv, ""); v != "" {
 		t.Fatalf("a user who turned the plugin off still reached it: %q", v)
@@ -124,15 +125,12 @@ func TestSecretsAreSealedInTheDatabase(t *testing.T) {
 func TestStaleUsersGetStopped(t *testing.T) {
 	p := &playing{}
 	now := time.Now()
-	p.note("a", PlaybackEvent{State: StatePlaying}, now.Add(-3*time.Minute))
-	p.note("b", PlaybackEvent{State: StatePlaying}, now)
-	p.note("c", PlaybackEvent{State: StatePlaying}, now.Add(-3*time.Minute))
-	p.note("c", PlaybackEvent{State: StateStopped}, now)
-	if got := p.stale(now); len(got) != 1 || got[0] != "a" {
+	p.note(playerKey{"a", ""}, PlaybackEvent{State: StatePlaying}, now.Add(-3*time.Minute))
+	p.note(playerKey{"b", ""}, PlaybackEvent{State: StatePlaying}, now)
+	p.note(playerKey{"c", ""}, PlaybackEvent{State: StatePlaying}, now.Add(-3*time.Minute))
+	p.note(playerKey{"c", ""}, PlaybackEvent{State: StateStopped}, now)
+	if got := p.stale(now); len(got) != 1 || got[0].user != "a" {
 		t.Fatalf("stale: %v", got)
-	}
-	if got := p.stale(now); len(got) != 0 {
-		t.Fatalf("a user is stopped once: %v", got)
 	}
 }
 
@@ -143,7 +141,7 @@ func TestTimersCallThePluginBackForTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.RemoveAccount(ctx, "user-timer", "dev.typetype.account") })
-	m.Playback("user-timer", PlaybackEvent{State: StatePlaying, Title: "timer"})
+	m.Playback("user-timer", "tv", PlaybackEvent{State: StatePlaying, Title: "timer"})
 	if v := lastEvent(kv, "timer|beat|tic"); v != "timer|beat|tic" {
 		t.Fatalf("timer: %q", v)
 	}
@@ -173,7 +171,7 @@ func TestOnlyChangesReachThePlugins(t *testing.T) {
 		{2*time.Minute + time.Second, PlaybackEvent{State: StateStopped}, true},
 	}
 	for i, s := range steps {
-		if got := p.note("u", s.ev, at.Add(s.after)); got != s.send {
+		if _, got := p.note(playerKey{"u", ""}, s.ev, at.Add(s.after)); got != s.send {
 			t.Fatalf("step %d: send %v, want %v", i, got, s.send)
 		}
 	}

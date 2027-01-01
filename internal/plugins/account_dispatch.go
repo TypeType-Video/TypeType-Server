@@ -1,6 +1,8 @@
 package plugins
 
 import (
+	"crypto/rand"
+	"slices"
 	"sync"
 	"time"
 )
@@ -13,40 +15,48 @@ const (
 	seekJump    = 10 * time.Second
 )
 
+// playerKey is one app of one user: a phone and a TV on the same account play apart.
+type playerKey struct{ user, player string }
+
 type lastPlay struct {
 	ev   PlaybackEvent
+	run  string
 	seen time.Time
 	sent time.Time
 }
 
-// playing remembers each user's last report: a user whose app vanished gets a stopped event, and progress reports
-// that only say the video moved on as expected never reach the plugins.
+// playing remembers the last report of each player: one whose app vanished gets a stopped event, and progress
+// reports that only say the video moved on as expected never reach the plugins. run names the player from its first
+// report until it stops.
 type playing struct {
 	mu   sync.Mutex
-	last map[string]lastPlay
+	last map[playerKey]lastPlay
 }
 
 // note records a report and says whether plugins should hear of it: a new state or video, a seek, or a reminder
 // every minute.
-func (p *playing) note(user string, ev PlaybackEvent, now time.Time) bool {
+func (p *playing) note(key playerKey, ev PlaybackEvent, now time.Time) (run string, send bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.last == nil {
-		p.last = map[string]lastPlay{}
+		p.last = map[playerKey]lastPlay{}
 	}
-	prev, ok := p.last[user]
+	prev, ok := p.last[key]
 	if ev.State == StateStopped {
-		delete(p.last, user)
-		return true
+		delete(p.last, key)
+		return prev.run, true
 	}
-	send := !ok || prev.ev.State != ev.State || prev.ev.VideoURL != ev.VideoURL || now.Sub(prev.sent) >= resendEvery ||
+	if !ok {
+		prev.run = rand.Text()
+	}
+	send = !ok || prev.ev.State != ev.State || prev.ev.VideoURL != ev.VideoURL || now.Sub(prev.sent) >= resendEvery ||
 		jumped(prev, ev, now)
-	next := lastPlay{ev: ev, seen: now, sent: prev.sent}
+	next := lastPlay{ev: ev, run: prev.run, seen: now, sent: prev.sent}
 	if send {
 		next.sent = now
 	}
-	p.last[user] = next
-	return send
+	p.last[key] = next
+	return prev.run, send
 }
 
 func jumped(prev lastPlay, ev PlaybackEvent, now time.Time) bool {
@@ -61,14 +71,13 @@ func jumped(prev lastPlay, ev PlaybackEvent, now time.Time) bool {
 	return max(ev.PositionMs-expected, expected-ev.PositionMs) > seekJump.Milliseconds()
 }
 
-func (p *playing) stale(now time.Time) []string {
+func (p *playing) stale(now time.Time) []playerKey {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var out []string
-	for u, last := range p.last {
+	var out []playerKey
+	for key, last := range p.last {
 		if now.Sub(last.seen) > stopAfter {
-			out = append(out, u)
-			delete(p.last, u)
+			out = append(out, key)
 		}
 	}
 	return out
@@ -77,14 +86,16 @@ func (p *playing) stale(now time.Time) []string {
 func (p *playing) forget(users []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, u := range users {
-		delete(p.last, u)
+	for key := range p.last {
+		if slices.Contains(users, key.user) {
+			delete(p.last, key)
+		}
 	}
 }
 
-// Playback hands what user plays now to every plugin they turned on and the admin allowed to receive it. It never
-// waits on a plugin: each one gets the newest state in its own time.
-func (m *Manager) Playback(user string, ev PlaybackEvent) {
+// Playback hands what user plays now in one of their apps to every plugin they turned on and the admin allowed to
+// receive it. It never waits on a plugin: each one gets the newest state in its own time.
+func (m *Manager) Playback(user, player string, ev PlaybackEvent) {
 	if m == nil || !m.On() {
 		return
 	}
@@ -92,12 +103,17 @@ func (m *Manager) Playback(user string, ev PlaybackEvent) {
 	if ev.At == 0 {
 		ev.At = now.UnixMilli()
 	}
-	if !m.playing.note(user, ev, now) {
+	run, send := m.playing.note(playerKey{user, player}, ev, now)
+	if !send {
 		return
 	}
 	for _, p := range m.Active() {
 		id := p.Manifest().ID
-		if p.Manifest().ForAccounts() && p.Policy().Playback && m.links.has(id, user) {
+		if p.Policy().Grants(PermPlayback) && m.links.allows(id, user, PermPlayback) {
+			p.usage.note(PermPlayback, false)
+			if run != "" {
+				ev.Session = m.vault.sessionID(id, run)
+			}
 			m.sessions.get(sessKey{plugin: id, user: user}).setPlayback(ev)
 		}
 	}
@@ -111,8 +127,8 @@ func (m *Manager) sweep(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case now := <-t.C:
-			for _, u := range m.playing.stale(now) {
-				m.Playback(u, PlaybackEvent{State: StateStopped})
+			for _, key := range m.playing.stale(now) {
+				m.Playback(key.user, key.player, PlaybackEvent{State: StateStopped})
 			}
 		}
 	}

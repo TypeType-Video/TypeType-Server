@@ -7,9 +7,10 @@ const (
 )
 
 // Account declares what each user gives the plugin when they turn it on for themselves: settings, and secrets the
-// server stores encrypted and hands to this plugin only.
+// server stores encrypted and hands to this plugin only. History asks to read their watch history.
 type Account struct {
-	Settings []Setting `json:"settings"`
+	Settings []Setting `json:"settings,omitempty"`
+	History  bool      `json:"history,omitempty"`
 }
 
 // AccountRef is the user a call is for. ID is opaque and stable for this plugin, and no other plugin sees the same
@@ -21,8 +22,10 @@ type AccountRef struct {
 }
 
 // PlaybackEvent is what the user plays now, as their apps report it. State is playing, paused or stopped; a stopped
-// event carries no video.
+// event carries no video. Session is one of their apps, from the moment it starts playing until it stops: two
+// devices playing at once have two sessions.
 type PlaybackEvent struct {
+	Session     string  `json:"session,omitempty"`
 	State       string  `json:"state"`
 	VideoURL    string  `json:"videoUrl,omitempty"`
 	Title       string  `json:"title,omitempty"`

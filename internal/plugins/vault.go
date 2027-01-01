@@ -74,8 +74,15 @@ func (v *vault) open(plugin, user, sealed string) (map[string]string, error) {
 
 // accountID is how a plugin knows a user: stable for that plugin, different for every other plugin, and not
 // reversible to the user id.
-func (v *vault) accountID(plugin, user string) string {
+func (v *vault) accountID(plugin, user string) string { return v.opaque(plugin + "\x00" + user) }
+
+// sessionID names a player for one plugin, from a random run that says nothing of the user or the device.
+func (v *vault) sessionID(plugin, run string) string {
+	return v.opaque("session\x00" + plugin + "\x00" + run)
+}
+
+func (v *vault) opaque(name string) string {
 	mac := hmac.New(sha256.New, v.idKey)
-	mac.Write([]byte(plugin + "\x00" + user))
+	mac.Write([]byte(name))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:18])
 }
