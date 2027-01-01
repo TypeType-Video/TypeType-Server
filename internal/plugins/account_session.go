@@ -34,7 +34,9 @@ type session struct {
 	mu       sync.Mutex
 	playback []PlaybackEvent
 	jobs     []job
+	acctMu   sync.Mutex
 	acct     *AccountRef
+	deaf     pause
 	res      resources
 }
 
@@ -127,6 +129,8 @@ func (s *session) drain() {
 // account loads what the user gave the plugin the first time it is needed. A user who turned the plugin off since,
 // or whose secrets no longer open, ends the session.
 func (s *session) account() (AccountRef, bool) {
+	s.acctMu.Lock()
+	defer s.acctMu.Unlock()
 	if s.acct != nil {
 		return *s.acct, true
 	}

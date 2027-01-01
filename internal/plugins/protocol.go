@@ -17,7 +17,7 @@ const (
 )
 
 // Capabilities a manifest may declare; each one maps to the exported function of the same name.
-var Capabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending, FnPlayback}
+var Capabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending, FnPlayback, FnAudio}
 
 // serviceCapabilities make a plugin a service: it shows in the service picker and owns links.
 var serviceCapabilities = []string{FnSearch, FnVideo, FnChannel, FnComments, FnTrending}

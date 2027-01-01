@@ -25,6 +25,7 @@ type Plugin struct {
 	breaker   *breaker
 	stats     *metrics
 	usage     *usage
+	ears      chan struct{}
 	since     time.Time
 	kv        KV
 	log       *slog.Logger
@@ -33,7 +34,7 @@ type Plugin struct {
 }
 
 func newPlugin(serviceID int, m *module, kv KV, log *slog.Logger) *Plugin {
-	return &Plugin{ServiceID: serviceID, mod: m, breaker: newBreaker(), stats: newMetrics(), usage: newUsage(), since: time.Now(), kv: kv, log: log}
+	return &Plugin{ServiceID: serviceID, mod: m, breaker: newBreaker(), stats: newMetrics(), usage: newUsage(), ears: make(chan struct{}, audioAtOnce), since: time.Now(), kv: kv, log: log}
 }
 
 func (p *Plugin) module() *module {

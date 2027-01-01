@@ -115,6 +115,9 @@ func (m *Manifest) validateAccount() error {
 	if len(m.Network.Sockets) > 0 && !m.Has(FnPlayback) {
 		return fmt.Errorf("network.sockets: only a plugin with the %s capability may open sockets", FnPlayback)
 	}
+	if m.Has(FnAudio) && len(m.Network.Local) == 0 {
+		return fmt.Errorf("network.local: a plugin with the %s capability needs the address the sound goes to", FnAudio)
+	}
 	if m.Account == nil {
 		return nil
 	}

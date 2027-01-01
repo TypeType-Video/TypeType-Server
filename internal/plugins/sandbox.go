@@ -72,6 +72,14 @@ func (s *Sandbox) History(items []HistoryItem) {
 	}
 }
 
+// Hear hands the session a piece of sound and returns what the plugin wants silenced.
+func (s *Sandbox) Hear(ctx context.Context, clip AudioClip, sound []byte) ([]Moment, error) {
+	if !s.p.Manifest().Has(FnAudio) {
+		return nil, errors.New("the plugin does not hear the sound")
+	}
+	return s.m.sessions.get(s.key).hear(ctx, s.p, clip, sound)
+}
+
 // Close ends the session, which closes its sockets and stops its timers, and frees the plugin.
 func (s *Sandbox) Close() {
 	s.m.sessions.end(s.key, nil)

@@ -22,6 +22,7 @@ var refFunctions = []refFunction{
 	{FnTrending, FnTrending, PageRequest{}, VideoPage{}},
 	{FnResolveURL, "optional", URLRequest{}, Resolved{}},
 	{FnPlayback, FnPlayback, PlaybackRequest{}, nil},
+	{FnAudio, FnAudio, AudioRequest{}, AudioAnswer{}},
 	{FnSocketMessage, "a socket it opened", SocketMessage{}, nil},
 	{FnTimer, "a timer it set", TimerRequest{}, nil},
 }
@@ -38,9 +39,9 @@ var refAccountHost = []refFunction{
 var refTypes = []any{
 	Manifest{}, Network{}, Setting{}, Test{}, SearchRequest{}, URLRequest{}, PageRequest{}, SearchPage{}, VideoPage{},
 	VideoItem{}, ChannelItem{}, Video{}, Streams{}, StreamFile{}, Subtitle{}, Channel{}, CommentPage{}, Comment{},
-	Resolved{}, PluginReport{}, FetchRequest{}, FetchResponse{}, KVSet{}, Account{}, AccountRef{}, PlaybackRequest{},
+	Resolved{}, PluginReport{}, FetchRequest{}, FormField{}, FetchResponse{}, KVSet{}, Account{}, AccountRef{}, PlaybackRequest{},
 	PlaybackEvent{}, SocketMessage{}, TimerRequest{}, SocketOpen{}, SocketSend{}, TimerSet{}, Handle{}, HostResult{},
-	HistoryRequest{}, HistoryPage{}, HistoryItem{},
+	HistoryRequest{}, HistoryPage{}, HistoryItem{}, AudioRequest{}, AudioClip{}, AudioAnswer{}, Moment{},
 }
 
 // Reference writes the protocol reference in Markdown from the types the server decodes, so the published
@@ -108,6 +109,10 @@ func Reference(w io.Writer) {
 		{"Timer delay", fmt.Sprintf("%s to %d min", refDuration(minTimerDelay), maxTimerDelay/time.Minute)},
 		{"History page", fmt.Sprintf("%d items by default, %d at most", defaultHistoryPage, maxHistoryPage)},
 		{"History pages", fmt.Sprintf("%d per user and %d per plugin each minute", historyPerUserMin, historyPerMin)},
+		{"Sound pieces", fmt.Sprintf("%d per user and %d per plugin each minute, %d at once", audioPerUserMin, audioPerMin, audioAtOnce)},
+		{"Moments per answer", fmt.Sprint(maxMoments)},
+		{"Pause after the sound fails", fmt.Sprintf("%d failures in a row, then %d min, doubling up to %d min", deafAfter, deafBase/time.Minute, deafMax/time.Minute)},
+		{"Local request body", fmt.Sprintf("%d MiB", maxLocalBody>>20)},
 		{"Playback reminder", fmt.Sprintf("every %d min while nothing changes", resendEvery/time.Minute)},
 		{"Stopped after silence", fmt.Sprintf("%d min", stopAfter/time.Minute)},
 		{"Session idle", fmt.Sprintf("%d min", sessionIdle/time.Minute)},

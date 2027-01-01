@@ -27,6 +27,7 @@ const usage = `usage:
   typetype-plugin run [flags] plugin.wasm resolve <url>
   typetype-plugin run [flags] plugin.wasm playback <playing|paused|stopped> [video url] [title]
   typetype-plugin session [flags] plugin.wasm <playing|paused|stopped> [video url] [title]
+  typetype-plugin audio [flags] plugin.wasm <sound.aac> [start in ms]
 
 TYPETYPE_PLUGIN_CACHE names a directory that keeps compiled modules between runs.
 
@@ -80,10 +81,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	ctx := context.Background()
-	if args[0] == "session" {
+	if args[0] == "session" || args[0] == "audio" {
 		acct, err := readAccount(*accountPath)
 		if err != nil {
 			return err
+		}
+		if args[0] == "audio" {
+			return audio(ctx, wasm, settings, acct, rest[1:], log, stdout, stderr)
 		}
 		return session(ctx, wasm, settings, acct, *gateway, *history, *wait, rest[1:], log, stdout)
 	}
