@@ -17,7 +17,7 @@ func search(t *testing.T, m *module, q string) (*SearchPage, *Error) {
 	if err := m.call(context.Background(), FnSearch, SearchRequest{Query: q}, &out); err != nil {
 		return nil, err
 	}
-	if err := check(m.policy, &out); err != nil {
+	if err := check(m.policy(), &out); err != nil {
 		return nil, pluginErr(m.ref, FnSearch, CodeInvalidOutput, err.Error())
 	}
 	return &out, nil
@@ -28,8 +28,8 @@ func TestLoadReadsManifestAndSettings(t *testing.T) {
 	if m.ref != (Ref{ID: "dev.typetype.fixture", Name: "Fixture", Version: "1.0.0"}) {
 		t.Fatalf("ref = %+v", m.ref)
 	}
-	if len(m.policy.Fetch) != 1 || m.policy.Fetch[0] != "tube.example.org" {
-		t.Fatalf("fetch policy = %v", m.policy.Fetch)
+	if len(m.policy().Fetch) != 1 || m.policy().Fetch[0] != "tube.example.org" {
+		t.Fatalf("fetch policy = %v", m.policy().Fetch)
 	}
 	m2 := loadFixture(t, testRuntime(Limits{}), "good", map[string]any{"hosts": []any{"tube.example.org"}})
 	page, err := search(t, m2, "config")
@@ -139,7 +139,7 @@ func TestVideoValidation(t *testing.T) {
 		if err := m.call(context.Background(), FnVideo, URLRequest{URL: "https://videos.example.org/w/" + path}, &v); err != nil {
 			return nil, err
 		}
-		return &v, check(m.policy, &v)
+		return &v, check(m.policy(), &v)
 	}
 	v, err := get("1")
 	if err != nil || v.Description != "Hello\nworld\n" || v.Streams.HLS == "" {

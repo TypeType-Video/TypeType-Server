@@ -17,7 +17,7 @@ func runTests(ctx context.Context, mod *module) error {
 		if err := mod.call(ctx, t.Function, input, out); err != nil {
 			return fmt.Errorf("tests[%d] %s: %s: %s", i, t.Function, err.Code, err.Detail)
 		}
-		if err := check(mod.policy, out); err != nil {
+		if err := check(mod.policy(), out); err != nil {
 			return fmt.Errorf("tests[%d] %s: %w", i, t.Function, err)
 		}
 		if t.NonEmpty && empty(out) {

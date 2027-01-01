@@ -58,7 +58,12 @@ func TestAccountManifestValidation(t *testing.T) {
 			m.Capabilities, m.Account, m.Network.URLs = []string{FnSearch}, nil, []string{"videos.example.org"}
 		},
 		"network.sockets[0]:": func(m *Manifest) { m.Network.Sockets = []string{"*"} },
-		"network.urls:":       func(m *Manifest) { m.Capabilities = append(m.Capabilities, FnSearch) },
+		"network.local[0]:":   func(m *Manifest) { m.Network.Local = []string{"10.0.0.5:8000"} },
+		"network.local:": func(m *Manifest) {
+			m.Capabilities, m.Account, m.Network.Sockets, m.Network.URLs = []string{FnSearch}, nil, nil, []string{"videos.example.org"}
+			m.Settings, m.Network.Local = []Setting{{Key: "at", Label: "At", Type: SettingList}}, []string{"setting:at"}
+		},
+		"network.urls:": func(m *Manifest) { m.Capabilities = append(m.Capabilities, FnSearch) },
 	}
 	for want, change := range cases {
 		m := good()
@@ -82,6 +87,9 @@ func TestAccountPolicyAsksTheAdminAgain(t *testing.T) {
 	}
 	if (Policy{}).Covers(p) || (Policy{Playback: true}).Covers(p) || (Policy{Sockets: p.Sockets}).Covers(p) {
 		t.Fatal("playback and sockets each need the admin")
+	}
+	if more := (Policy{Sockets: p.Sockets, Playback: true, History: true}); p.Covers(more) || !more.Covers(p) {
+		t.Fatal("the history needs the admin too")
 	}
 	if !p.Covers(Policy{Sockets: p.Sockets}) {
 		t.Fatal("the approved policy covers itself")

@@ -45,6 +45,9 @@ func (m *Manager) Installed(ctx context.Context) ([]Installed, error) {
 		m.mu.RUnlock()
 		if p != nil {
 			s := p.Status()
+			if s.Manifest.ForAccounts() {
+				s.Usage = &Usage{Users: m.links.count(r.ID), Permissions: p.usage.snapshot(p.asked())}
+			}
 			in.Status = &s
 			in.Quarantined = in.Quarantined || s.Breaker == CircuitQuarantine
 		}

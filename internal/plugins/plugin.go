@@ -24,6 +24,7 @@ type Plugin struct {
 	mod       *module
 	breaker   *breaker
 	stats     *metrics
+	usage     *usage
 	since     time.Time
 	kv        KV
 	log       *slog.Logger
@@ -32,7 +33,7 @@ type Plugin struct {
 }
 
 func newPlugin(serviceID int, m *module, kv KV, log *slog.Logger) *Plugin {
-	return &Plugin{ServiceID: serviceID, mod: m, breaker: newBreaker(), stats: newMetrics(), since: time.Now(), kv: kv, log: log}
+	return &Plugin{ServiceID: serviceID, mod: m, breaker: newBreaker(), stats: newMetrics(), usage: newUsage(), since: time.Now(), kv: kv, log: log}
 }
 
 func (p *Plugin) module() *module {
@@ -42,7 +43,7 @@ func (p *Plugin) module() *module {
 }
 
 func (p *Plugin) Manifest() *Manifest { return p.module().manifest }
-func (p *Plugin) Policy() Policy      { return p.module().policy }
+func (p *Plugin) Policy() Policy      { return p.module().policy() }
 func (p *Plugin) Ref() Ref            { return p.module().ref }
 
 // swap puts a new module in place with fresh metrics and returns the old one, still to be closed.
@@ -112,7 +113,7 @@ func invoke[T any](ctx context.Context, p *Plugin, fn, arg string, in any) (*T, 
 	}
 	err := m.call(ctx, fn, in, out)
 	if err == nil {
-		if verr := check(m.policy, out); verr != nil {
+		if verr := check(m.policy(), out); verr != nil {
 			err = pluginErr(m.ref, fn, CodeInvalidOutput, verr.Error())
 		}
 	}
@@ -163,12 +164,13 @@ type Status struct {
 	SuspendedUntil int64     `json:"suspendedUntil,omitempty"`
 	ActiveSince    int64     `json:"activeSince"`
 	Stats          Stats     `json:"stats"`
+	Usage          *Usage    `json:"usage,omitempty"`
 }
 
 func (p *Plugin) Status() Status {
 	m := p.module()
 	state, until := p.breaker.snapshot(time.Now())
-	s := Status{ServiceID: p.ServiceID, Manifest: m.manifest, Policy: m.policy, Breaker: state, Stats: p.stats.snapshot()}
+	s := Status{ServiceID: p.ServiceID, Manifest: m.manifest, Policy: m.policy(), Breaker: state, Stats: p.stats.snapshot()}
 	p.mu.RLock()
 	s.ActiveSince = p.since.UnixMilli()
 	p.mu.RUnlock()

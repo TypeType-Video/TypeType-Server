@@ -7,8 +7,9 @@ import (
 )
 
 // Policy is a manifest's network lists with the admin settings applied: the hosts as the admin approved them.
-// Playback is the admin's leave for the plugin to receive what users who turn it on play; Sockets are the hosts it
-// may then hold WebSockets open to for them.
+// Playback, History and Audio are what the plugin wants of the users who turn it on; Sockets are the hosts it may
+// hold WebSockets open to for them, and Local the addresses inside the server's own network. Denied lists the
+// permissions the admin refused among those.
 type Policy struct {
 	Fetch    []string `json:"fetch"`
 	Media    []string `json:"media"`
@@ -16,6 +17,10 @@ type Policy struct {
 	AnyMedia bool     `json:"anyMedia"`
 	Sockets  []string `json:"sockets,omitempty"`
 	Playback bool     `json:"playback,omitempty"`
+	History  bool     `json:"history,omitempty"`
+	Audio    bool     `json:"audio,omitempty"`
+	Local    []string `json:"local,omitempty"`
+	Denied   []string `json:"denied,omitempty"`
 }
 
 func resolvePolicy(m *Manifest, settings map[string]any) Policy {
@@ -35,7 +40,8 @@ func resolvePolicy(m *Manifest, settings map[string]any) Policy {
 		slices.Sort(out)
 		return slices.Compact(out)
 	}
-	p := Policy{Fetch: expand(m.Network.Fetch), URLs: expand(m.Network.URLs), Playback: m.Has(FnPlayback)}
+	p := Policy{Fetch: expand(m.Network.Fetch), URLs: expand(m.Network.URLs), Playback: m.Has(FnPlayback),
+		History: m.Account != nil && m.Account.History, Audio: m.Has(FnAudio), Local: localAddresses(m, settings)}
 	if len(m.Network.Sockets) > 0 {
 		p.Sockets = expand(m.Network.Sockets)
 	}
@@ -50,14 +56,15 @@ func resolvePolicy(m *Manifest, settings map[string]any) Policy {
 
 // Covers says whether every host of q is already approved in p: an update that needs more asks the admin again.
 func (p Policy) Covers(q Policy) bool {
-	for _, pair := range [][2][]string{{p.Fetch, q.Fetch}, {p.Media, q.Media}, {p.URLs, q.URLs}, {p.Sockets, q.Sockets}} {
+	for _, pair := range [][2][]string{{p.Fetch, q.Fetch}, {p.Media, q.Media}, {p.URLs, q.URLs}, {p.Sockets, q.Sockets},
+		{p.Local, q.Local}} {
 		for _, h := range pair[1] {
 			if !slices.Contains(pair[0], h) {
 				return false
 			}
 		}
 	}
-	return (p.AnyMedia || !q.AnyMedia) && (p.Playback || !q.Playback)
+	return (p.AnyMedia || !q.AnyMedia) && (p.Playback || !q.Playback) && (p.History || !q.History) && (p.Audio || !q.Audio)
 }
 
 func settingList(settings map[string]any, m *Manifest, key string) []string {

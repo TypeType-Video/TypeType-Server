@@ -127,15 +127,17 @@ func (m *Manager) commit(ctx context.Context, r *record, approve *Policy, versio
 	if mod.ref.ID != r.ID || mod.ref.Version != version {
 		return fmt.Errorf("the file is %s %s, the index says %s %s", mod.ref.ID, mod.ref.Version, r.ID, version)
 	}
-	if err := m.checkLinks(r.ID, mod.policy); err != nil {
+	if err := m.checkLinks(r.ID, mod.policy()); err != nil {
 		return err
 	}
-	if !r.Policy.Covers(mod.policy) {
-		if approve == nil || !approve.Covers(mod.policy) {
-			return &ApprovalError{Policy: mod.policy}
+	if asked := mod.policy(); !r.Policy.Covers(asked) {
+		if approve == nil || !approve.Covers(asked) {
+			asked.Denied = r.Policy.Denied
+			return &ApprovalError{Policy: asked}
 		}
-		r.Policy = mod.policy
+		r.Policy, r.Policy.Denied = asked, knownPermissions(approve.Denied)
 	}
+	mod.deny(r.Policy.Denied)
 	if err := runTests(ctx, mod); err != nil {
 		return fmt.Errorf("activation test: %w", err)
 	}
