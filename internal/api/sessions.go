@@ -205,7 +205,7 @@ func playbackEvent(kind string, np *nowPlaying, req *activityRequest) plugins.Pl
 		ev.ChannelName = *t
 	}
 	if t := text(np.Thumbnail, 2000); t != nil {
-		ev.Thumbnail = *t
+		ev.Thumbnail = plugins.PublicImage(*t)
 	}
 	if t := text(req.ChannelURL, 2000); t != nil {
 		ev.ChannelURL = *t

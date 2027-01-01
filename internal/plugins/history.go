@@ -141,6 +141,7 @@ WHERE h.user_id = $1 AND (h.watched_at, h.id) < ($2, $3) ORDER BY h.watched_at D
 			return HistoryPage{}, err
 		}
 		it.DurationMs = max(seconds, 0) * 1000
+		it.Thumbnail = PublicImage(it.Thumbnail)
 		page.Items = append(page.Items, it)
 	}
 	rows.Close()
