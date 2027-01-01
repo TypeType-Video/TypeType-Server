@@ -100,12 +100,9 @@ func fetchLocal(ctx context.Context, c *http.Client, p Policy, req FetchRequest)
 	if !p.AllowsLocal(u.Host) {
 		return failed("forbidden_host", u.Host+" is not an address the admin approved for network.local")
 	}
-	method := strings.ToUpper(req.Method)
-	if method == "" {
-		method = http.MethodGet
-	}
-	if method != http.MethodGet && method != http.MethodPost {
-		return failed("bad_request", "method "+method+" not allowed for a local address")
+	method, err := requestMethod(req, true)
+	if err != nil {
+		return failure(err)
 	}
 	body, err := requestBody(req, maxLocalBody)
 	if err != nil {

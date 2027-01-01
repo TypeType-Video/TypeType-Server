@@ -79,6 +79,9 @@ func TestLocalFetchStaysOnItsAddress(t *testing.T) {
 	if r := fetchLocal(ctx, c, p, FetchRequest{URL: "http://speech:8000/v1", Method: "POST", BodyBase64: raw}); r.Body != "POST "+raw {
 		t.Fatalf("binary body: %+v", r)
 	}
+	if r := fetchLocal(ctx, c, p, FetchRequest{URL: "http://speech:8000/v1", Method: "put", Body: "x"}); r.Body != "PUT eA==" {
+		t.Fatalf("PUT: %+v", r)
+	}
 	for _, tc := range []struct {
 		req  FetchRequest
 		code string
@@ -86,7 +89,7 @@ func TestLocalFetchStaysOnItsAddress(t *testing.T) {
 		{FetchRequest{URL: "http://speech:8001/"}, "forbidden_host"},
 		{FetchRequest{URL: "http://localhost:8000/"}, "forbidden_host"},
 		{FetchRequest{URL: "http://a:b@speech:8000/"}, "bad_url"},
-		{FetchRequest{URL: "http://speech:8000/", Method: "DELETE"}, "bad_request"},
+		{FetchRequest{URL: "http://speech:8000/", Method: "TRACE"}, "bad_request"},
 		{FetchRequest{URL: "http://speech:8000/", Method: "POST", BodyBase64: "%"}, "bad_request"},
 		{FetchRequest{URL: "http://speech:8000/away"}, "redirect"},
 		{FetchRequest{URL: "http://speech:8000/slow", TimeoutMs: 50}, "timeout"},
