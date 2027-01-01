@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -85,6 +86,16 @@ func Load() (*Config, error) {
 	}
 	c.AllowAnyOrigin = c.AllowedOrigins["*"]
 	return c, nil
+}
+
+// Services lists the URLs of everything this server talks to inside its own network.
+func (c *Config) Services() []string {
+	out := []string{c.DatabaseURL, c.DragonflyURL, c.SubtitleService, c.DownloaderURL, c.YoutubeProxyURL, c.YoutubeFallback,
+		c.YoutubeTokenURL, c.Plugins.ProxyURL}
+	for _, name := range []string{"RECOMMENDER_SERVICE_URL", "TWITCH_SERVICE_URL", "YOUTUBE_EGRESS_GLUETUN_URL", "OIDC_DISCOVERY_URL"} {
+		out = append(out, strings.TrimSpace(os.Getenv(name)))
+	}
+	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
 }
 
 // PostgresDSN turns the JDBC URL the Kotlin server takes into a libpq URL, keeping the separate user and password.

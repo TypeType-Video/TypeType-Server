@@ -26,6 +26,7 @@ func (s *Server) startPlugins() {
 		},
 		Proxy: cfg.ProxyURL, CacheDir: cfg.CacheDir, MediaKey: key[:],
 		SecretKey: secretConfig("PLUGIN_SECRET_ENCRYPTION_KEY"), AccountKey: accountKey[:],
+		Own: s.Cfg.Services(),
 	})
 	if s.DB != nil {
 		s.plugins.Start(context.Background(), cfg.OfficialIndex, cfg.CommunityIndex)

@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -98,14 +99,11 @@ func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes b
 	default:
 		return failed("bad_request", "method "+method+" not allowed")
 	}
-	if len(req.Body) > maxRequestBody {
-		return failed("bad_request", "request body too large")
+	sent, err := requestBody(req, maxRequestBody)
+	if err != nil {
+		return failure(err)
 	}
-	limit := fetchTimeout
-	if t := time.Duration(req.TimeoutMs) * time.Millisecond; t > 0 && t < limit {
-		limit = t
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(ctx, requestTime(req))
 	defer cancel()
 	target := req.URL
 	for hop := 0; ; hop++ {
@@ -114,16 +112,11 @@ func (f *fetcher) send(ctx context.Context, p Policy, req FetchRequest, writes b
 			return failure(err)
 		}
 		var body io.Reader
-		if req.Body != "" && method != http.MethodGet && method != http.MethodHead {
-			body = strings.NewReader(req.Body)
+		if len(sent) > 0 && method != http.MethodGet && method != http.MethodHead {
+			body = bytes.NewReader(sent)
 		}
 		hr, _ := http.NewRequestWithContext(ctx, method, u.String(), body)
-		hr.Header.Set("User-Agent", fetchUserAgent)
-		for k, v := range req.Headers {
-			if !droppedHeaders[strings.ToLower(k)] {
-				hr.Header.Set(k, v)
-			}
-		}
+		setHeaders(hr, req.Headers)
 		res, err := f.client.Do(hr)
 		if err != nil {
 			return failure(err)
@@ -168,6 +161,8 @@ func failure(err error) FetchResponse {
 	switch {
 	case errors.As(err, &ff):
 		return failed(ff.code, ff.detail)
+	case errors.Is(err, errNotLocal):
+		return failed("refused_address", errNotLocal.Error())
 	case errors.Is(err, netguard.ErrNonPublic):
 		return failed("private_address", err.Error())
 	case errors.Is(err, context.DeadlineExceeded):

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,6 +48,16 @@ func (s *callState) inputLimit() int {
 	return maxInputBytes
 }
 
+// fetch sends a request to an approved public host, or to an approved local address while the plugin runs for a user.
+func (s *callState) fetch(ctx context.Context, req FetchRequest) FetchResponse {
+	if s.account == nil || !strings.HasPrefix(req.URL, "http://") {
+		return s.m.env.fetch.send(ctx, s.m.policy(), req, s.account != nil)
+	}
+	res := fetchLocal(ctx, s.m.env.local, s.m.policy(), req)
+	s.account.note(PermLocal, res.Error != nil && res.Error.Code == "forbidden_host")
+	return res
+}
+
 func stateOf(ctx context.Context) *callState {
 	s, _ := ctx.Value(callKey{}).(*callState)
 	return s
@@ -62,7 +73,7 @@ func hostFunctions() []extism.HostFunction {
 			if s.fetches.Add(1) > maxFetchesPerCall {
 				return failed("too_many_requests", "more than 24 requests in one call")
 			}
-			return s.m.env.fetch.send(ctx, s.m.policy, req, s.account != nil)
+			return s.fetch(ctx, req)
 		}),
 		jsonHost("tt_http_fetch_all", func(ctx context.Context, s *callState, in []byte) any {
 			var reqs []FetchRequest
@@ -75,7 +86,7 @@ func hostFunctions() []extism.HostFunction {
 			out := make([]FetchResponse, len(reqs))
 			var wg sync.WaitGroup
 			for i, req := range reqs {
-				wg.Go(func() { out[i] = s.m.env.fetch.send(ctx, s.m.policy, req, s.account != nil) })
+				wg.Go(func() { out[i] = s.fetch(ctx, req) })
 			}
 			wg.Wait()
 			return out

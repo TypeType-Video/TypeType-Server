@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	extism "github.com/extism/go-sdk"
@@ -44,6 +46,7 @@ func (l Limits) withDefaults() Limits {
 
 type env struct {
 	fetch   *fetcher
+	local   *http.Client
 	sockets *dialer
 	kv      KV
 	log     *slog.Logger
@@ -56,7 +59,7 @@ type Runtime struct {
 	cache  wazero.CompilationCache
 }
 
-func NewRuntime(limits Limits, kv KV, log *slog.Logger, proxy, cacheDir string) *Runtime {
+func NewRuntime(limits Limits, kv KV, log *slog.Logger, proxy, cacheDir string, own ...string) *Runtime {
 	extism.SetLogLevel(extism.LogLevelInfo)
 	cache := wazero.NewCompilationCache()
 	if cacheDir != "" {
@@ -66,14 +69,14 @@ func NewRuntime(limits Limits, kv KV, log *slog.Logger, proxy, cacheDir string) 
 			log.Warn("plugin_compile_cache", "err", err)
 		}
 	}
-	return &Runtime{limits: limits.withDefaults(), env: &env{fetch: newFetcher(proxy), sockets: newDialer(proxy), kv: kv, log: log}, cache: cache}
+	return &Runtime{limits: limits.withDefaults(), env: &env{fetch: newFetcher(proxy), local: newLocalClient(own), sockets: newDialer(proxy), kv: kv, log: log}, cache: cache}
 }
 
 // module is one loaded plugin version: its compiled code, its idle instances and its call budget.
 type module struct {
 	ref      Ref
 	manifest *Manifest
-	policy   Policy
+	live     atomic.Pointer[Policy]
 	compiled *extism.CompiledPlugin
 	idle     chan *extism.Plugin
 	slots    chan struct{}
@@ -120,10 +123,20 @@ func (rt *Runtime) Load(ctx context.Context, wasm []byte, settings map[string]an
 }
 
 func (rt *Runtime) newModule(c *extism.CompiledPlugin, man *Manifest, p Policy) *module {
-	m := &module{ref: man.Ref(), manifest: man, policy: p, compiled: c, limits: rt.limits, env: rt.env,
+	m := &module{ref: man.Ref(), manifest: man, compiled: c, limits: rt.limits, env: rt.env,
 		idle: make(chan *extism.Plugin, rt.limits.Instances), slots: make(chan struct{}, rt.limits.Instances),
 		logLines: &window{n: logLinesPerMin}, kvWrites: &window{n: kvWritesPerMin}}
+	m.live.Store(&p)
 	return m
+}
+
+// policy is what the module may do now; the admin can take a permission back while calls run.
+func (m *module) policy() Policy { return *m.live.Load() }
+
+func (m *module) deny(permissions []string) {
+	p := m.policy()
+	p.Denied = permissions
+	m.live.Store(&p)
 }
 
 // configOf turns settings into the string config plugins read: lists as JSON arrays, the rest as text.

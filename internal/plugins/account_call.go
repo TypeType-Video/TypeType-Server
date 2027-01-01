@@ -23,6 +23,15 @@ type accountCall struct {
 	secrets []string
 }
 
+func (a *accountCall) note(perm string, refused bool) {
+	if a.sess == nil {
+		return
+	}
+	if p := a.sess.m.ByID(a.plugin); p != nil {
+		p.usage.note(perm, refused)
+	}
+}
+
 func (a *accountCall) mentions(s string) bool {
 	for _, v := range a.secrets {
 		if strings.Contains(s, v) {
