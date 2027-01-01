@@ -13,12 +13,13 @@ const (
 	maxMoments      = 200
 	momentOverlapMs = 2000
 	// audioMargin is what a plugin keeps of its time to answer once the services it asked had to.
-	audioMargin   = 200 * time.Millisecond
-	deafAfter     = 3
-	deafBase      = time.Minute
-	deafMax       = 8 * time.Minute
-	audioAtOnce   = 2
-	audioSlotWait = 2 * time.Second
+	audioMargin = 200 * time.Millisecond
+	// audioNeeds is what a piece waiting for its turn keeps of its time to be heard.
+	audioNeeds  = time.Second
+	deafAfter   = 3
+	deafBase    = time.Minute
+	deafMax     = 8 * time.Minute
+	audioAtOnce = 2
 )
 
 // AudioClip is a piece of the sound of a video a user plays. The sound itself, an AAC stream in ADTS that decodes on
@@ -127,7 +128,7 @@ func (m *Manager) Listens(user string) bool {
 }
 
 // Hear gives a piece of sound to every plugin that hears what user plays and returns what they want silenced. sound
-// is the ADTS stream. ok is false when one of them had no answer in time.
+// is the ADTS stream, and ctx has the deadline. ok is false when one of them had no answer in time.
 func (m *Manager) Hear(ctx context.Context, user string, clip AudioClip, sound []byte) (mute []Moment, ok bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -148,6 +149,24 @@ func (m *Manager) Hear(ctx context.Context, user string, clip AudioClip, sound [
 	return mute, ok
 }
 
+// turn takes one of the places to hear a piece, and gives up at until.
+func (p *Plugin) turn(ctx context.Context, until time.Time) bool {
+	select {
+	case p.ears <- struct{}{}:
+		return true
+	default:
+	}
+	late := time.NewTimer(time.Until(until))
+	defer late.Stop()
+	select {
+	case p.ears <- struct{}{}:
+		return true
+	case <-late.C:
+	case <-ctx.Done():
+	}
+	return false
+}
+
 var errDeaf = errors.New("the plugin gets no sound now")
 
 // hear runs beside the session's queue: a plugin busy with an event still hears the sound in time.
@@ -164,22 +183,15 @@ func (s *session) hear(ctx context.Context, p *Plugin, clip AudioClip, sound []b
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.ctx, cancel)()
-	slot := time.NewTimer(audioSlotWait)
-	defer slot.Stop()
-	select {
-	case p.ears <- struct{}{}:
-		defer func() { <-p.ears }()
-	case <-slot.C:
+	until, _ := ctx.Deadline()
+	if !p.turn(ctx, until.Add(-audioNeeds)) {
+		p.usage.note(PermAudio, true)
 		return nil, errDeaf
-	case <-ctx.Done():
-		return nil, ctx.Err()
 	}
+	defer func() { <-p.ears }()
 	p.usage.note(PermAudio, false)
-	call := &accountCall{plugin: s.key.plugin, user: s.key.user, sess: s, sound: sound}
-	if until, ok := ctx.Deadline(); ok {
-		call.answerBy = until.Add(-audioMargin)
-		clip.DeadlineMs = max(time.Until(call.answerBy).Milliseconds(), 0)
-	}
+	call := &accountCall{plugin: s.key.plugin, user: s.key.user, sess: s, sound: sound, answerBy: until.Add(-audioMargin)}
+	clip.DeadlineMs = max(time.Until(call.answerBy).Milliseconds(), 0)
 	var mute []Moment
 	call.check = func(raw json.RawMessage) (err error) {
 		mute, err = clip.check(raw)

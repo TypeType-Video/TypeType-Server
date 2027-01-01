@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,9 +165,9 @@ func TestTheSoundOnlyGoesToALocalAddress(t *testing.T) {
 }
 
 func TestASilentServiceCostsThreePiecesThenNothing(t *testing.T) {
-	var asked int
+	var asked atomic.Int32
 	m := earsManager(t, func(w http.ResponseWriter, r *http.Request) {
-		asked++
+		asked.Add(1)
 		io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
 	})
@@ -177,13 +179,40 @@ func TestASilentServiceCostsThreePiecesThenNothing(t *testing.T) {
 		}
 	}
 	started := time.Now()
-	if _, ok := hearWithin(m, "ear-slow", 5*time.Second, sound); ok || time.Since(started) > 100*time.Millisecond || asked != deafAfter {
-		t.Fatalf("the next piece waited %s, %d requests", time.Since(started), asked)
+	if _, ok := hearWithin(m, "ear-slow", 5*time.Second, sound); ok || time.Since(started) > 100*time.Millisecond || asked.Load() != deafAfter {
+		t.Fatalf("the next piece waited %s, %d requests", time.Since(started), asked.Load())
 	}
 	p := m.ByID(earsID)
 	if state, _ := p.breaker.snapshot(time.Now()); state != CircuitClosed || p.breaker.failures != 0 {
 		t.Fatalf("the service's silence was blamed on the plugin: %s, %d failures", state, p.breaker.failures)
 	}
+}
+
+func TestAPieceWaitsItsTurnAsLongAsItHasTime(t *testing.T) {
+	busy := make(chan struct{})
+	m := earsManager(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		<-busy
+		io.WriteString(w, `{}`)
+	})
+	hears(t, m, "ear-busy", "ask")
+	hears(t, m, "ear-next", "")
+	p := m.ByID(earsID)
+	var wg sync.WaitGroup
+	for range audioAtOnce {
+		wg.Go(func() { hearWithin(m, "ear-busy", 8*time.Second, []byte("sound")) })
+	}
+	for len(p.ears) < audioAtOnce {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, ok := hearWithin(m, "ear-next", audioNeeds+100*time.Millisecond, []byte("sound")); ok {
+		t.Fatal("heard with no room")
+	}
+	time.AfterFunc(2500*time.Millisecond, func() { close(busy) })
+	if got, ok := hearWithin(m, "ear-next", 8*time.Second, []byte("sound")); !ok || len(got) != 1 {
+		t.Fatalf("a piece with time left was given up: %v %v", got, ok)
+	}
+	wg.Wait()
 }
 
 func TestThePauseDoublesAndEnds(t *testing.T) {
