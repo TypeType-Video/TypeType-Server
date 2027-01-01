@@ -92,6 +92,8 @@ type fakeEars struct {
 	mute  func(ctx context.Context, c plugins.AudioClip) ([]plugins.Moment, bool)
 }
 
+func (f *fakeEars) Hears() bool { return true }
+
 func (f *fakeEars) Listens(user string) bool { return user == "listener" }
 
 func (f *fakeEars) Hear(ctx context.Context, _ string, c plugins.AudioClip, sound []byte) ([]plugins.Moment, bool) {
@@ -112,7 +114,7 @@ func newSoundBench(t *testing.T, mute func(context.Context, plugins.AudioClip) (
 	y := newToneYoutube(t)
 	s := &Server{Log: slog.New(slog.DiscardHandler), Sabr: sabr.NewStore(sabr.Options{TokenURL: y.URL, Idle: time.Minute, BudgetBytes: 64 << 20}), blocks: newBlocks()}
 	e := &fakeEars{clips: map[int]plugins.AudioClip{}, sizes: map[int]int{}, mute: mute}
-	s.sounds = newSounds(s.Sabr, e)
+	s.sounds = newSounds(s.Sabr, e, func(r *http.Request) string { return r.Header.Get("X-User") })
 	return &soundBench{s: s, y: y, ears: e}
 }
 
@@ -180,6 +182,28 @@ func TestAPluginSilencesWhatItsUserHearsOnly(t *testing.T) {
 	}
 	if b.ears.calls != 2 {
 		t.Fatal("somebody without the plugin was heard")
+	}
+}
+
+func TestASessionOpenedWithoutTheAccountIsHeardForWhoeverPlaysIt(t *testing.T) {
+	b := newSoundBench(t, func(context.Context, plugins.AudioClip) ([]plugins.Moment, bool) {
+		return []plugins.Moment{{StartMs: 200, EndMs: 400}}, true
+	})
+	ss := b.play(t, "")
+	if !bytes.Equal(b.piece(t, ss, 1, ""), b.y.pieces[0]) {
+		t.Fatal("the piece changed before anybody said who plays")
+	}
+	r := httptest.NewRequest("POST", "/position", nil)
+	r.Header.Set("X-User", "listener")
+	if b.s.sounds.of(r, ss) == nil {
+		t.Fatal("the session of a user with the plugin is not heard")
+	}
+	if bytes.Equal(b.piece(t, ss, 1, ""), b.y.pieces[0]) {
+		t.Fatal("a later request without the account is not silenced")
+	}
+	r.Header.Set("X-User", "somebody")
+	if b.s.sounds.of(r, b.play(t, "")) != nil {
+		t.Fatal("somebody without the plugin is heard")
 	}
 }
 

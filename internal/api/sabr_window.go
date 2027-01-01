@@ -111,7 +111,7 @@ func (s *Server) sabrWindow(action string) http.HandlerFunc {
 		if action != "segments" {
 			ss.SetPosition(req.Generation, req.PlayerTimeMs, req.AudioOnly)
 		}
-		s.sounds.of(ss)
+		s.sounds.of(r, ss)
 		asked := time.Now()
 		win := s.awaitWindow(r, ss, &req)
 		st := ss.Stats()
@@ -286,7 +286,7 @@ func (s *Server) sabrMedia(isInit bool) http.HandlerFunc {
 		}()
 		var h *hearing
 		if f == ss.Audio && !isInit {
-			h = s.sounds.of(ss)
+			h = s.sounds.of(r, ss)
 		}
 		if isInit {
 			data, ok = ss.Init(r.Context(), itag, max(wait, time.Millisecond))

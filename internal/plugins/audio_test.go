@@ -84,6 +84,9 @@ func TestOnlyWhoAcceptedIsHeard(t *testing.T) {
 	if got, _ := hearWithin(m, "ear-none", 5*time.Second, nil); got != nil {
 		t.Fatalf("heard without consent: %v", got)
 	}
+	if !m.Hears() || (*Manager)(nil).Hears() {
+		t.Fatal("a plugin in service hears")
+	}
 	m.links.drop(earsID, "ear-user")
 	if m.Listens("ear-user") {
 		t.Fatal("still heard after the plugin was turned off")
@@ -210,7 +213,7 @@ func TestTheAdminSilencesAPluginThatHears(t *testing.T) {
 	m := earsManager(t, http.NotFound)
 	hears(t, m, "ear-denied", "")
 	m.ByID(earsID).module().deny([]string{PermAudio})
-	if m.Listens("ear-denied") {
+	if m.Listens("ear-denied") || m.Hears() {
 		t.Fatal("still heard after the admin refused the sound")
 	}
 	if got, _ := hearWithin(m, "ear-denied", time.Second, nil); got != nil {

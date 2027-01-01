@@ -118,7 +118,7 @@ func New(cfg *config.Config, db *pgxpool.Pool, c *cache.Cache, log *slog.Logger)
 		return d.SignatureTimestamp, nil
 	})
 	srv.startPlugins()
-	srv.sounds = newSounds(srv.Sabr, srv.plugins)
+	srv.sounds = newSounds(srv.Sabr, srv.plugins, srv.optionalUserID)
 	srv.startHomeWarm()
 	srv.startBiliRefresh()
 	srv.startAcceptance()

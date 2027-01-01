@@ -96,6 +96,21 @@ func (p *pause) note(now time.Time, ok bool) {
 	}
 }
 
+// Hears says whether any plugin in service hears what its users play.
+func (m *Manager) Hears() bool {
+	if m == nil || !m.on.Load() {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, p := range m.byID {
+		if p.Policy().Grants(PermAudio) {
+			return true
+		}
+	}
+	return false
+}
+
 // Listens says whether user turned on a plugin that hears what they play.
 func (m *Manager) Listens(user string) bool {
 	if m == nil || user == "" || !m.on.Load() {

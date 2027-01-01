@@ -164,7 +164,7 @@ func (s *Server) legacyMedia(isInit bool) http.HandlerFunc {
 		}
 		defer seg.Release()
 		data := seg.Data()
-		if h := s.sounds.of(ss); h != nil && f == ss.Audio {
+		if h := s.sounds.of(r, ss); h != nil && f == ss.Audio {
 			data = h.quiet(r.Context(), seg)
 		}
 		writeMedia(w, r, containerMime(f.MimeType), data)

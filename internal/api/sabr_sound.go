@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 
 // ears is what the plugins do for it.
 type ears interface {
+	Hears() bool
 	Listens(user string) bool
 	Hear(ctx context.Context, user string, clip plugins.AudioClip, sound []byte) ([]plugins.Moment, bool)
 }
@@ -33,6 +35,7 @@ type ears interface {
 type sounds struct {
 	ears  ears
 	store *sabr.Store
+	who   func(*http.Request) string
 	mu    sync.Mutex
 	byID  map[string]*hearing
 }
@@ -40,6 +43,7 @@ type sounds struct {
 // hearing is one such session: the pieces already heard, or being heard, and every moment to silence found so far.
 type hearing struct {
 	ears  ears
+	user  string
 	ss    *sabr.Session
 	slots chan struct{}
 	mu    sync.Mutex
@@ -54,8 +58,8 @@ type piece struct {
 	again time.Time
 }
 
-func newSounds(store *sabr.Store, e ears) *sounds {
-	l := &sounds{ears: e, store: store, byID: map[string]*hearing{}}
+func newSounds(store *sabr.Store, e ears, who func(*http.Request) string) *sounds {
+	l := &sounds{ears: e, store: store, who: who, byID: map[string]*hearing{}}
 	store.SetOnSound(func(ss *sabr.Session, seq int) {
 		l.mu.Lock()
 		h := l.byID[ss.ID]
@@ -68,14 +72,29 @@ func newSounds(store *sabr.Store, e ears) *sounds {
 }
 
 // of returns the hearing of a session, nil when nobody hears it, and starts on the sound already there the first
-// time: each later piece is heard as soon as it is whole, before the app asks for it.
-func (l *sounds) of(ss *sabr.Session) *hearing {
-	if l == nil || !l.ears.Listens(ss.UserID) || !ss.PlainSound() {
+// time: each later piece is heard as soon as it is whole, before the app asks for it. The TV app opens its sessions
+// without the account, to share what the server prepared, so the request tells whose session it is.
+func (l *sounds) of(r *http.Request, ss *sabr.Session) *hearing {
+	if l == nil || !l.ears.Hears() || !ss.PlainSound() {
 		return nil
 	}
 	l.mu.Lock()
 	h := l.byID[ss.ID]
+	l.mu.Unlock()
 	if h != nil {
+		if !l.ears.Listens(h.user) {
+			return nil
+		}
+		return h
+	}
+	user := ss.UserID
+	if !l.ears.Listens(user) {
+		if user = l.who(r); !l.ears.Listens(user) {
+			return nil
+		}
+	}
+	l.mu.Lock()
+	if h = l.byID[ss.ID]; h != nil {
 		l.mu.Unlock()
 		return h
 	}
@@ -84,7 +103,7 @@ func (l *sounds) of(ss *sabr.Session) *hearing {
 			delete(l.byID, id)
 		}
 	}
-	h = &hearing{ears: l.ears, ss: ss, slots: make(chan struct{}, soundSlots), heard: map[int]*piece{}}
+	h = &hearing{ears: l.ears, user: user, ss: ss, slots: make(chan struct{}, soundSlots), heard: map[int]*piece{}}
 	l.byID[ss.ID] = h
 	l.mu.Unlock()
 	for _, seq := range ss.SoundAhead() {
@@ -150,7 +169,7 @@ func (h *hearing) hear(seq int) (again time.Duration, ok bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	mute, ok := h.ears.Hear(ctx, h.ss.UserID, clip, sound)
+	mute, ok := h.ears.Hear(ctx, h.user, clip, sound)
 	h.mu.Lock()
 	h.track = track
 	for _, m := range mute {
