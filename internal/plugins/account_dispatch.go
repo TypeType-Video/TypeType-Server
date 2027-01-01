@@ -33,8 +33,8 @@ type playing struct {
 	last map[playerKey]lastPlay
 }
 
-// note records a report and says whether plugins should hear of it: a new state or video, a seek, or a reminder
-// every minute.
+// note records a report and says whether plugins should hear of it: a new state, video or speed, a seek, or a
+// reminder every minute.
 func (p *playing) note(key playerKey, ev PlaybackEvent, now time.Time) (run string, send bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -49,8 +49,8 @@ func (p *playing) note(key playerKey, ev PlaybackEvent, now time.Time) (run stri
 	if !ok {
 		prev.run = rand.Text()
 	}
-	send = !ok || prev.ev.State != ev.State || prev.ev.VideoURL != ev.VideoURL || now.Sub(prev.sent) >= resendEvery ||
-		jumped(prev, ev, now)
+	send = !ok || prev.ev.State != ev.State || prev.ev.VideoURL != ev.VideoURL || prev.ev.Speed != ev.Speed ||
+		now.Sub(prev.sent) >= resendEvery || jumped(prev, ev, now)
 	next := lastPlay{ev: ev, run: prev.run, seen: now, sent: prev.sent}
 	if send {
 		next.sent = now

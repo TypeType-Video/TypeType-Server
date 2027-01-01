@@ -168,7 +168,8 @@ func TestOnlyChangesReachThePlugins(t *testing.T) {
 		{50 * time.Second, PlaybackEvent{State: StatePaused, VideoURL: "v1", PositionMs: 95_000}, false},
 		{55 * time.Second, PlaybackEvent{State: StatePaused, VideoURL: "v2", PositionMs: 0}, true},
 		{2 * time.Minute, PlaybackEvent{State: StatePaused, VideoURL: "v2", PositionMs: 0}, true},
-		{2*time.Minute + time.Second, PlaybackEvent{State: StateStopped}, true},
+		{2*time.Minute + time.Second, PlaybackEvent{State: StatePaused, VideoURL: "v2", PositionMs: 0, Speed: 2}, true},
+		{2*time.Minute + 2*time.Second, PlaybackEvent{State: StateStopped}, true},
 	}
 	for i, s := range steps {
 		if _, got := p.note(playerKey{"u", ""}, s.ev, at.Add(s.after)); got != s.send {
