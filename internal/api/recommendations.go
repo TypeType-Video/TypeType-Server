@@ -248,7 +248,7 @@ func (s *Server) forgetHomes(ctx context.Context, users ...string) {
 	for _, user := range users {
 		s.recs.invalidate(ctx, user)
 		if s.rec != nil {
-			s.rec.home.Forget(ctx, user)
+			s.rec.home.ForgetAll(ctx, user)
 		}
 	}
 }

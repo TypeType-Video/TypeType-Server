@@ -52,6 +52,8 @@ func newRecRelay(s *Server) *recRelay {
 	history.Music = music
 	snapshots := recommender.NewSnapshots(history, s.recSubscriptions, s.recBlocked,
 		feedback.NotForMeURLs, s.recDislikes, catalog.DataUsedBy)
+	pages := recommender.NewPageStore(s.Cache, cfg)
+	snapshots.Shown = pages.Shown
 	sources := recommender.NewSources(recommender.Loaders{
 		Search: func(ctx context.Context, q string) []youtube.VideoItem {
 			page, fail := s.cachedSearch(ctx, 0, q, defaultYoutubeSelection(), "")
@@ -88,7 +90,7 @@ func newRecRelay(s *Server) *recRelay {
 		},
 	}, s.Cache, cfg, limiter, m)
 	builder := recommender.NewBuilder(client, snapshots, sources, m)
-	home := recommender.NewHome(cfg, admin, settings, catalog, builder, recommender.NewPageStore(s.Cache, cfg), m)
+	home := recommender.NewHome(cfg, admin, settings, catalog, builder, pages, m)
 	home.HidesMusic = func(ctx context.Context, user string) bool {
 		st, err := store.GetSettings(ctx, s.DB, user)
 		return err == nil && st.HideMusicOnHome

@@ -38,6 +38,8 @@ type Snapshots struct {
 	notForMe      func(ctx context.Context, user string) []string
 	dislikes      func(ctx context.Context, user string) []Dislike
 	dataUsedBy    func(ctx context.Context, locale, algorithmID string) map[string]bool
+	// Shown tells which videos the home showed lately.
+	Shown func(ctx context.Context, user string) []ShownVideo
 }
 
 func NewSnapshots(history *History, subscriptions func(ctx context.Context, user string) ([]Subscription, error),
@@ -87,7 +89,15 @@ func (s *Snapshots) Snapshot(ctx context.Context, req PageRequest, resend bool) 
 			notInterested = append(notInterested, d.VideoURL)
 		}
 	}
-	return snapshotBody(req, now, historyKey, subs, distinct(notInterested), disliked, muted)
+	body := snapshotBody(req, now, historyKey, subs, distinct(notInterested), disliked, muted)
+	if s.Shown != nil && uses["shown"] {
+		shown := []any{}
+		for _, v := range s.Shown(ctx, req.User) {
+			shown = append(shown, map[string]any{"video_url": v.URL, "times": v.Times, "pages_ago": v.PagesAgo})
+		}
+		body["shown"] = shown
+	}
+	return body
 }
 
 func snapshotBody(req PageRequest, nowMs int64, historyKey string, subs []Subscription, notInterested []string, disliked []Dislike,

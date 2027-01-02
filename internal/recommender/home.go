@@ -89,6 +89,8 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	if page != nil && len(page.Items) == 0 {
 		return h.fallback()
 	}
+	// Prepared once this page is counted as shown, so the next one starts from other videos.
+	prepare := -1
 	if page == nil && !hasCursor {
 		type kept struct {
 			variant int
@@ -111,15 +113,14 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 		}
 		for _, o := range others {
 			if len(o.page.Items) > 0 {
-				h.start(request(wanted), wanted)
+				prepare = wanted
 				variant, page = o.variant, o.page
 				break
 			}
 		}
 		if page == nil {
 			if page = h.store.Reopen(ctx, user, algorithm, st, wanted); page != nil {
-				next := (wanted + 1) % h.cfg.PageVariants
-				h.start(request(next), next)
+				prepare = (wanted + 1) % h.cfg.PageVariants
 			}
 		}
 	}
@@ -148,6 +149,10 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	}
 	from := min(offset, len(page.Items))
 	slice := page.Items[from:min(from+limit, len(page.Items))]
+	h.store.Saw(ctx, user, page.BuiltAt, proposed(page, slice))
+	if prepare >= 0 {
+		h.start(request(prepare), prepare)
+	}
 	hidden := h.store.Hidden(ctx, user)
 	out := &HomePage{Items: []youtube.VideoItem{}, Algorithm: page.Algorithm, Rows: page.Rows, BuiltAt: page.BuiltAt}
 	for _, v := range slice {
@@ -179,7 +184,32 @@ func (h *Home) Get(ctx context.Context, user string, limit int, rawCursor, local
 	return out
 }
 
+// proposed leaves out the videos the person is in the middle of or comes back to: they are there on purpose.
+func proposed(page *Page, videos []youtube.VideoItem) []string {
+	resumed := map[string]bool{}
+	for _, row := range page.Rows {
+		if row.ID == "continue" || row.ID == "watch_again" || row.ID == "watch-again" {
+			for _, u := range row.VideoURLs {
+				resumed[u] = true
+			}
+		}
+	}
+	var urls []string
+	for _, v := range videos {
+		if !resumed[v.URL] {
+			urls = append(urls, v.URL)
+		}
+	}
+	return urls
+}
+
 func (h *Home) Forget(ctx context.Context, user string) { h.store.Forget(ctx, user) }
+
+// ForgetAll also drops what the home showed: the history or the account is gone.
+func (h *Home) ForgetAll(ctx context.Context, user string) {
+	h.store.Forget(ctx, user)
+	h.store.ForgetShown(ctx, user)
+}
 
 func (h *Home) HideVideo(ctx context.Context, user, videoURL string, hide bool) {
 	h.store.Hide(ctx, user, videoURL, hide)
