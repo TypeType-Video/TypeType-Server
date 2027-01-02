@@ -14,8 +14,8 @@ const (
 	blockedProbe   = 2 * time.Minute
 )
 
-// watch checks the exit as soon as the server starts, with the last video played before it stopped, so a refused
-// exit is repaired before the first viewer needs it; then it looks once a minute.
+// watch restores and saves the last video and exit even when checks are off. By default it checks the exit
+// at startup so a refusal can be repaired before the first viewer needs it, then looks once a minute.
 func (a *acceptance) watch() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	video, exit := a.memory.load(ctx)
@@ -28,8 +28,10 @@ func (a *acceptance) watch() {
 	if a.rotation != nil {
 		a.rotation.restore(exit)
 	}
-	for began := time.Now(); time.Since(began) < startupWatch && !a.hasChecked(); time.Sleep(startupPoll) {
-		a.watchOnce()
+	if a.s.Cfg.YoutubeChecks {
+		for began := time.Now(); time.Since(began) < startupWatch && !a.hasChecked(); time.Sleep(startupPoll) {
+			a.watchOnce()
+		}
 	}
 	for range time.Tick(time.Minute) {
 		a.watchOnce()
@@ -65,6 +67,9 @@ func (a *acceptance) remember() {
 // when the token service says its identity nears the hourly player limit. While YouTube refuses this server the session
 // is checked again now and then, and another exit is tried when the refusal did not end by itself.
 func (a *acceptance) watchOnce() {
+	if !a.s.Cfg.YoutubeChecks {
+		return
+	}
 	a.mu.Lock()
 	video, checked, probedAt := a.lastVideo, a.checked, a.probedAt
 	a.mu.Unlock()
