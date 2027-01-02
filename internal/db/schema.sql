@@ -311,6 +311,7 @@ CREATE TABLE IF NOT EXISTS settings (
     hide_search_shorts BOOLEAN NOT NULL DEFAULT TRUE,
     hide_ai_labeled_videos BOOLEAN NOT NULL DEFAULT FALSE,
     hide_music_on_home BOOLEAN NOT NULL DEFAULT FALSE,
+    default_search_category TEXT NOT NULL DEFAULT 'all',
     CONSTRAINT pk_settings PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS allowed_channels (

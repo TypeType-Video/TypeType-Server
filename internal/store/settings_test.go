@@ -30,6 +30,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	in.Muted = true
 	in.ShortsAutoAdvance, in.ShortsLearning = false, false
 	in.HideMusicOnHome = true
+	in.DefaultSearchCategory = "videos"
 	saved, err := UpsertSettings(ctx, pool, user, in)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, saved) {
 		t.Fatalf("read back %+v, saved %+v, %v", got, saved, err)
 	}
-	if !got.AmbientLightSubtle || got.AmbientLightBrightness != 120 || !got.Muted || got.ShortsAutoAdvance || got.ShortsLearning || !got.HideMusicOnHome {
+	if !got.AmbientLightSubtle || got.AmbientLightBrightness != 120 || !got.Muted || got.ShortsAutoAdvance || got.ShortsLearning || !got.HideMusicOnHome || got.DefaultSearchCategory != "videos" {
 		t.Fatalf("settings came back as %+v", got)
 	}
 }
@@ -56,6 +57,16 @@ func TestNormalizeKeepsSupportedVideoGridColumns(t *testing.T) {
 		s.Normalize()
 		if s.VideoGridColumns != 0 {
 			t.Fatalf("%d columns should fall back to auto, got %d", columns, s.VideoGridColumns)
+		}
+	}
+}
+
+func TestNormalizeKeepsKnownSearchCategories(t *testing.T) {
+	for sent, want := range map[string]string{"videos": "videos", "channels": "channels", "playlists": "playlists", "": "all", "music": "all"} {
+		s := Settings{DefaultSearchCategory: sent}
+		s.Normalize()
+		if s.DefaultSearchCategory != want {
+			t.Errorf("%q became %q, want %q", sent, s.DefaultSearchCategory, want)
 		}
 	}
 }

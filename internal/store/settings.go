@@ -121,6 +121,9 @@ func (s *Settings) Normalize() {
 	if !inSet(s.PlayerEngine, "vidstack", "videojs") {
 		s.PlayerEngine = "videojs"
 	}
+	if !inSet(s.DefaultSearchCategory, "all", "videos", "channels", "playlists") {
+		s.DefaultSearchCategory = "all"
+	}
 	if s.WatchedThresholdPercent != 0 && (s.WatchedThresholdPercent < 50 || s.WatchedThresholdPercent > 100) {
 		s.WatchedThresholdPercent = 0
 	}
